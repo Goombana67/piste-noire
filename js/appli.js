@@ -329,8 +329,14 @@ function prevenir() {
     if (autres.length && pub().joueurs[S.moi]) { S.tire = true; net.prendre(`public/secrets/${S.moi}`, avecSeuil({ cible: un(autres), mission: un(libres.length ? libres : Object.keys(MISSIONS)), faculte: un(Object.keys(FACULTES)) }, autres.length + 1)).catch(() => {}).finally(() => { S.tire = false; }); }
   }
 }
-export function dessiner() { if (net?.pret) S.r = calculer(pub(), net.now()); render(page(), racine); }
-function tour() { if (net?.pret) { S.r = calculer(pub(), net.now()); prevenir(); } render(page(), racine); }
+// Espaces insécables avant « : ? ! » : pas de ponctuation seule en début de ligne sur les petits écrans.
+function peindre() {
+  render(page(), racine);
+  const w = document.createTreeWalker(racine, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());) if (/ [:?!;»]|« /.test(n.data)) n.data = n.data.replace(/ ([:?!;»])/g, '\u00a0$1').replace(/« /g, '«\u00a0');
+}
+export function dessiner() { if (net?.pret) S.r = calculer(pub(), net.now()); peindre(); }
+function tour() { if (net?.pret) { S.r = calculer(pub(), net.now()); prevenir(); } peindre(); }
 
 /** Crée la partie : clé des joueurs, clé du MJ, et codes tirés au hasard. */
 export async function creerPartie() {

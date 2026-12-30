@@ -58,15 +58,16 @@ function direct() {
     ${reste.length ? html`<h2>Encore à trancher</h2><p>Ces défis étaient en attente à la fin. Ton verdict met le podium à jour.</p>${reste.map((p) => carte(p, html`<em class="plein">${nomDe(p.type === 'distri' ? p.cible : p.j)} dit l’avoir fait</em>${verdict(p)}`))}` : nothing}<div class="act centre">${deux('rouvrir', 'Rouvrir la partie', () => agir(() => net.patch({ 'etat/fin': null })))}</div>`; }
   const P = S.r.prises.filter((p) => !p.ok && !p.non), attente = P.filter((p) => p.type === 'defi' && p.fait);
   const votes = P.filter((p) => p.type === 'discret' && etatVote(p, S.r.now).etat === 'ouvert');
-  const pieges = P.filter((p) => p.type === 'piege' && !etatPiege(p, S.r.now, pub().secrets).explose), duos = P.filter((p) => p.type === 'distri' && p.acc);
+  const pieges = P.filter((p) => p.type === 'piege' && !etatPiege(p, S.r.now, pub().secrets).explose), duos = P.filter((p) => p.type === 'distri' && p.acc).sort((a, b) => !!b.fait - !!a.fait);
   const ecoules = P.filter((p) => p.duree && p.dep && !p.fait && etatChrono(p, S.r.now).reste);
   return html`<div class="colonnes"><section><h2>À valider</h2>
-    ${ecoules.filter((p) => p.type !== 'distri').map((p) => carte(p, html`<em class="plein">${nomDe(p.j)}, encore ${chrono(etatChrono(p, S.r.now).reste)}</em>`))}
     ${attente.map((p) => carte(p, html`<em class="plein">${nomDe(p.j)} dit l’avoir fait${p.temoin ? html`, demande à ${nomDe(p.temoin)}` : ''}</em>${verdict(p)}`))}
     ${duos.map((p) => carte(p, html`<em class="plein">${nomDe(p.cible)}, lancé par ${nomDe(p.j)}${p.fait ? html`. Dit l’avoir fait${p.temoin ? html`, demande à ${nomDe(p.temoin)}` : ''}` : '. En cours'}</em>${verdict(p)}`))}
     ${votes.map((p) => { const v = etatVote(p, S.r.now); return carte(p, html`<em class="plein">${nomDe(p.j)} : ${v.oui} oui, ${v.non} non, il faut ${pluriel(v.q, 'vote')}. Reste ${chrono(v.fin - S.r.now)}.</em>`); })}
+    ${attente.length + duos.length + votes.length ? nothing : html`<p class="vide">Rien à trancher. Profite de la soirée.</p>`}
+    ${pieges.length + ecoules.length ? html`<h2>En cours</h2>` : nothing}
     ${pieges.map((p) => { const x = etatPiege(p, S.r.now, pub().secrets); return carte(p, html`<em class="plein">Dans les mains de ${nomDe(x.porteur)}, encore ${chrono(x.fin - S.r.now)}</em>`); })}
-    ${ecoules.length + attente.length + duos.length + votes.length + pieges.length ? nothing : html`<p class="vide">Rien à trancher. Profite de la soirée.</p>`}
+    ${ecoules.filter((p) => p.type !== 'distri').map((p) => carte(p, html`<em class="plein">${nomDe(p.j)}, encore ${chrono(etatChrono(p, S.r.now).reste)}</em>`))}
     ${heureFin()}<div class="act">${deux('fin', 'Terminer maintenant', () => agir(() => net.patch({ 'etat/fin': TS })), 'rouge')}</div></section>
     <section><h2>Ce qui vient de se passer</h2>${journal(20)}</section></div>`;
 }

@@ -117,3 +117,8 @@ svg{display:block}.av{width:100%;height:auto;flex:none}.av.rond{border-radius:50
 .revele .btn{position:sticky;bottom:0;flex:none;margin-top:16px}
 @media(max-height:760px){.revele{padding-top:max(16px,env(safe-area-inset-top));padding-bottom:max(18px,env(safe-area-inset-bottom))}.revele .dedans{gap:10px}.revele .balise{width:min(17dvh,110px);height:min(17dvh,110px)}.revele h1{font-size:32px}.revele .consigne{font-size:19px;line-height:1.3}.revele .chut{padding:8px 14px}.revele .sort .av{width:48px}.revele p{line-height:1.4}.feuille .duo .av{width:64px}}
 @media screen and (max-width:700px){.feuilles{display:none}.mj .filtres{flex-wrap:wrap;overflow:visible}.depart .qr{width:150px;padding:10px;margin-inline:auto}.gens .act{gap:6px}.gens .mini{padding-inline:13px}}
+.grille{align-items:start}
+.mj-corps .heure .filtres button:not(.on){background:#fff}
+@media(max-height:760px){.accueil h1{font-size:clamp(44px,min(13vw,8.4dvh),92px)}.accueil .titre p{display:none}}
+@media(max-width:380px){.paire .btn{font-size:16px;padding:12px 8px}}
+.montagne .moi .av{width:100%}.montagne .moi b{font-size:inherit}
