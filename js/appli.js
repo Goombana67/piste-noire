@@ -1,7 +1,7 @@
 import { html, render, nothing } from '../vendor/lit-html.js';
 import { unsafeHTML } from '../vendor/directives/unsafe-html.js';
 import { Reseau, TS, empreinte } from './reseau.js';
-import { calculer, etatVote, etatPiege, MISSIONS, FACULTES, PTS_MISSION, PTS_REFUS, DUREE_VOTE, resume } from './logique.js';
+import { calculer, etatVote, etatPiege, MISSIONS, FACULTES, PTS_MISSION, PTS_REFUS, PTS_GRILLE, PTS_ERREUR, DUREE_VOTE, HASARD, bloque, secretEnCours, etatChrono, parleDe, resume } from './logique.js';
 import { TYPES, nouvelleCle, paquetInitial } from './paquet.js';
 import { avatar, avatarHasard, affiche, balise, picto, PIECES, PIECES_NOMS, FONDS } from './dessins.js';
 import { son, toast, confettis } from './effets.js';
@@ -99,8 +99,14 @@ async function jouerCode(e) {
     const carte = await net.lire('cartes/' + code);
     if (!carte || !TYPES[carte.type]) return rater('Ce code n’existe pas. Vérifie les lettres.');
     let p = pub().prises?.[code];
+    // un piège déjà en circulation passe toujours, sinon on ne pourrait plus le refiler
+    const main = S.r.prises.find((x) => bloque(x, S.moi));
+    if (main && main.code !== code && p?.type !== 'piege') return rater(`Termine d’abord « ${main.nom || TYPES[main.type].nom} ».`);
     if (!p) {
-      const base = { type: carte.type, pts: carte.pts ?? 1, j: S.moi, t: TS, ...(carte.texte ? { texte: carte.texte } : {}), ...(carte.nom ? { nom: carte.nom } : {}), ...(carte.type === 'piege' ? { passes: { 0: { j: S.moi, t: TS } } } : {}) };
+      if (parleDe(carte.texte, nomDe(S.moi))) return rater('Cette carte n’est pas pour toi. Remets-la où tu l’as trouvée.');
+      const autres = Object.keys(pub().joueurs).filter((i) => i !== S.moi), sort = carte.texte?.match(HASARD) && autres.length ? autres[Math.floor(Math.random() * autres.length)] : null;
+      if (carte.texte) carte.texte = carte.texte.replace(HASARD, sort ? nomDe(sort) : 'quelqu’un');
+      const base = { ...(sort ? { vise: sort } : {}), ...(carte.duree ? { duree: carte.duree } : {}), type: carte.type, pts: carte.pts ?? 1, j: S.moi, t: TS, ...(carte.texte ? { texte: carte.texte } : {}), ...(carte.nom ? { nom: carte.nom } : {}), ...(carte.type === 'piege' ? { passes: { 0: { j: S.moi, t: TS } } } : {}) };
       const r = await net.prendre('public/prises/' + code, base);
       if (!r.pris) return reveler(code, r.v);
       p = r.v;
@@ -122,6 +128,7 @@ function reveler(code, p) {
 const enonce = (p) => html`<div>${p.nom ? html`<p class="intitule">${p.nom}</p>` : nothing}<p class="consigne">${p.texte}</p></div>`;
 const maj = (code, v) => net.patch(Object.fromEntries(Object.entries(v).map(([k, x]) => [`prises/${code}/${k}`, x])));
 
+const duree = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60}` : ''}`);
 function revelation() {
   const p = S.revele, T = TYPES[p.type], veinard = p.type === 'point' && S.r.journal.find((x) => x.id === p.code);
   const fermer = () => { S.revele = null; dessiner(); };
@@ -129,13 +136,14 @@ function revelation() {
   return html`<div class="revele t-${p.type}" role="dialog" aria-modal="true" aria-label=${T.nom}><div class="dedans">${svg(balise(p.type))}${p.nom ? html`<p class="genre">${T.nom}, ${pluriel(p.pts, 'point')}</p>` : nothing}<h1>${p.nom || T.nom}</h1>
     ${p.type === 'point' ? html`<p class="gros">${points(veinard?.d ?? p.pts)}</p>` : nothing}
     ${p.type === 'piege' ? html`${p.refile ? html`<p class="consigne">${nomDe(p.refile)} vient de te piéger.</p>` : nothing}<p class="code-geant">${p.code}</p>` : nothing}
-    ${p.texte ? html`<p class="consigne">${p.texte}</p>` : nothing}<p>${T.aide}</p></div><button class="btn clair" @click=${b[1]}>${b[0]}</button></div>`;
+    ${p.vise ? html`<div class="sort">${avDe(p.vise)}<b>Le sort a choisi ${nomDe(p.vise)}</b></div>` : nothing}${p.texte ? html`<p class="consigne">${p.texte}</p>` : nothing}${p.duree ? html`<p><b>Durée : ${duree(p.duree)}.</b> Lance le chrono quand tu commences.</p>` : nothing}<p>${T.aide}</p></div><button class="btn clair" @click=${b[1]}>${b[0]}</button></div>`;
 }
 
 const choisir = () => {
-  const { code, type } = S.choix, p = pub().prises?.[code]; if (!p) return nothing;
+  const { code, type } = S.choix; if (type === 'griller') return griller();
+  const p = pub().prises?.[code]; if (!p) return nothing;
   if (type === 'temoin') return p.ok || p.non ? nothing : choisirTemoin({ code, ...p });
-  const js = S.r.classement.filter((j) => j.id !== S.moi && !p.refus?.[j.id]);
+  const js = S.r.classement.filter((j) => j.id !== S.moi && !p.refus?.[j.id] && !(type === 'distri' && (j.id === p.vise || parleDe(p.texte, j.nom))));
   return feuille(type === 'tir' ? 'Sur qui tu tires ?' : 'À qui tu donnes ce défi ?', html`${p.texte ? enonce(p) : nothing}<div class="grille">${js.map((j) => html`<button class="tuile" ?disabled=${S.occupe} @click=${() => agir(async () => {
     await maj(code, type === 'tir' ? { cible: j.id, tt: TS } : { cible: j.id }); S.choix = null; type === 'tir' ? son.mal() : toast(`Défi envoyé à ${j.nom}.`);
   })}>${svg(avatar(j.av))}<span>${j.nom}</span><small>${j.pts} pt${Math.abs(j.pts) > 1 ? 's' : ''}</small></button>`)}</div>${js.length ? nothing : html`<p>Plus personne à choisir.</p>`}`, () => { S.choix = null; dessiner(); });
@@ -147,15 +155,33 @@ const offre = (p) => feuille(`${nomDe(p.j)} te lance un défi`, html`<div class=
 
 const jaugeVote = (v) => html`<div class="jauge"><i style="width:${Math.max(0, (v.fin - S.r.now) / DUREE_VOTE * 100)}%"></i></div><p class="petit">${chrono(v.fin - S.r.now)} restantes, ${v.oui + v.non} vote${v.oui + v.non > 1 ? 's' : ''} sur ${v.q} nécessaire${v.q > 1 ? 's' : ''}</p>`;
 const voter = (p) => { const v = etatVote(p, S.r.now), vote = (x) => agir(async () => { await net.poser(`public/prises/${p.code}/votes/${S.moi}`, { v: x, t: TS }); son.tic(); });
-  return feuille(`${nomDe(p.j)} dit avoir réussi`, html`<div class="duo">${avDe(p.j)}${svg(balise('discret'))}</div>${enonce(p)}<p>Alors, c’était assez discret ?</p>${jaugeVote(v)}
+  return feuille(`${nomDe(p.j)} dit avoir réussi`, html`<div class="duo">${avDe(p.j)}${svg(balise('discret'))}</div>${enonce(p)}<p>C’était son défi secret. C’est réussi, sans se faire griller ?</p>${jaugeVote(v)}
   <div class="paire"><button class="btn rouge" ?disabled=${S.occupe} @click=${() => vote(false)}>Non, grillé</button><button class="btn vert" ?disabled=${S.occupe} @click=${() => vote(true)}>Oui, bravo</button></div>`, () => { S.ignore.add(cleVote(p)); dessiner(); }); };
 
 const mini = (t, f, c = '') => html`<button class="mini ${c}" ?disabled=${S.occupe} @click=${f}>${t}</button>`;
+/** Tant qu'un défi à durée n'est pas allé au bout, son chrono remplace le bouton de validation. */
+function minuteur(p) {
+  const c = etatChrono(p, S.r.now); if (!c || (c.parti && !c.reste)) return null;
+  const go = () => agir(async () => { await maj(p.code, { dep: TS }); son.bien(); });
+  if (!c.parti) return html`<em class="plein">À tenir ${duree(p.duree)}. Lance le chrono quand tu commences.</em>${mini('C’est parti !', go)}${abandon(p)}`;
+  return html`<div class="plein"><strong class="compte">${chrono(c.reste)}</strong><div class="jauge"><i style="width:${c.reste / (p.duree * 600)}%"></i></div></div>${mini(S.confirme === 'dep' + p.code ? 'Confirmer ?' : 'Recommencer le chrono', () => sur('dep' + p.code, go), 'doux')}${abandon(p)}`;
+}
+// Griller quelqu'un : l'appli tranche seule. Un défi déjà annoncé au vote n'est plus secret.
+const accuser = (j) => sur('accus' + j.id, () => agir(async () => {
+  const l = S.r.prises.filter((p) => secretEnCours(p, j.id, net.now())), p = l.filter((x) => !x.vt).sort((a, b) => !!b.dep - !!a.dep || a.t - b.t)[0];
+  if (!p && l.length) return toast(`${j.nom} a déjà annoncé son défi. Vote plutôt.`);
+  S.choix = null;
+  if (!p) return void (await net.poser(`public/accus/${nouvelleCle(10)}`, { de: S.moi, cible: j.id, t: TS }));
+  if ((await net.prendre(`public/prises/${p.code}/grille`, { j: S.moi, t: TS })).pris) toast(`Trop tard, quelqu’un vient de griller ${j.nom}.`);
+}));
+const griller = () => feuille('Qui a un défi secret ?', html`<p>Si tu as raison, tu gagnes ${pluriel(PTS_GRILLE, 'point')} et son défi est perdu. Si tu te trompes, tu perds ${PTS_ERREUR} points.</p>
+  <div class="grille">${S.r.classement.filter((j) => j.id !== S.moi).map((j) => html`<button class="tuile" ?disabled=${S.occupe} @click=${() => accuser(j)}>${svg(avatar(j.av))}<span>${S.confirme === 'accus' + j.id ? 'Sûr ?' : j.nom}</span></button>`)}</div>`, () => { S.choix = null; dessiner(); });
 const abandon = (p) => mini(S.confirme === p.code ? `Confirmer : −${PTS_REFUS} points` : `Abandonner (−${PTS_REFUS})`, () => sur(p.code, () => agir(() => maj(p.code, { non: TS, aba: true }))), 'doux');
 // Un défi ne se valide jamais tout seul : un témoin ou le MJ confirme. Les personnes qui y gagnent sont exclues.
 const jugeable = (p) => (p.type === 'defi' || (p.type === 'distri' && p.acc)) && p.fait && !p.ok && !p.non;
 function demande(p) {
   const ouvrir = () => { S.choix = { code: p.code, type: 'temoin' }; dessiner(); }, refus = Object.entries(p.refusT ?? {}).sort((a, b) => b[1] - a[1])[0];
+  const m = minuteur(p); if (m) return m;
   if (p.fait) return html`<em class="plein">En attente ${p.temoin ? html`de ${nomDe(p.temoin)}` : 'du MJ'}</em>${mini(p.temoin ? 'Changer de témoin' : 'Demander à un joueur', ouvrir, 'doux')}`;
   return html`${refus ? html`<em class="plein">${nomDe(refus[0])} n’a pas validé. Recommence, ou demande à quelqu’un d’autre.</em>` : nothing}${mini('C’est fait !', () => (pub().etat?.confiance ? agir(() => maj(p.code, { ok: TS })) : ouvrir()))}${abandon(p)}`;
 }
@@ -177,6 +203,7 @@ function actions(p) {
   if (p.type === 'discret') {
     const v = etatVote(p, S.r.now);
     if (v.etat === 'ouvert') return html`<div class="plein">${jaugeVote(v)}</div>`;
+    const m = minuteur(p); if (m) return m;
     return html`${v.etat === 'nul' ? html`<em class="plein">Pas assez de votes. Tu peux relancer.</em>` : nothing}${mini('Je l’ai fait, votez !', () => agir(() => maj(p.code, { votes: null, vt: TS, base: Object.keys(pub().joueurs).length - 1 })))}${abandon(p)}`;
   }
   if (p.cible === S.moi) return demande(p);
@@ -202,11 +229,12 @@ const minuit = () => {
   if (reste > 0 && reste < 12 * 36e5) { const m = Math.ceil(reste / 6e4); return reste < 6e5 ? `Fin dans ${chrono(reste)}` : `Fin dans ${m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`}`; }
   const n = new Date(net.now()), m = new Date(n); m.setHours(24, 0, 0, 0); const j31 = n.getMonth() === 11 && n.getDate() === 31, min = Math.ceil((m - n) / 6e4); return j31 ? `Minuit dans ${min >= 60 ? `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}` : `${min} min`}` : n.getMonth() === 0 && n.getDate() === 1 ? 'Bonne année !' : ''; };
 
-const ongletJouer = () => { const moi = S.r.classement.find((j) => j.id === S.moi), cs = mesCartes(), m = S.r.missions[S.moi], fa = FACULTES[pub().secrets?.[S.moi]?.faculte];
+const ongletJouer = () => { const moi = S.r.classement.find((j) => j.id === S.moi), cs = mesCartes(), m = S.r.missions[S.moi], fa = FACULTES[pub().secrets?.[S.moi]?.faculte], enMain = cs.find((p) => bloque(p, S.moi));
   return html`<header class="bandeau jeu"><button class="moi" aria-label="Comment jouer" @click=${() => { S.regles = true; dessiner(); }}>${svg(avatar(moi.av))}<span><b>${moi.nom}</b><small>${minuit() || 'Comment jouer ?'}</small></span></button><div class="score"><b>${moi.pts < 0 ? '−' : ''}${Math.abs(moi.pts)}</b><small>${moi.rang === 1 ? '1re place' : `${moi.rang}e place`}</small></div></header>
-  <form class="forfait" @submit=${jouerCode}><h2>Une carte trouvée ?</h2><label class="cases ${S.erreur ? 'non' : ''}"><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="Code de la carte" .value=${S.code} @input=${(e) => { S.code = e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4); e.target.value = S.code; S.erreur = ''; dessiner(); }}>${[0, 1, 2, 3].map((i) => html`<b class=${S.code.length === i ? 'ici' : ''}>${S.code[i] ?? ''}</b>`)}</label><p class="erreur" role="alert">${S.erreur}</p><button class="btn" ?disabled=${S.code.length < 4 || S.occupe}>${S.occupe ? 'Un instant…' : 'Révéler la carte'}</button></form>
+  <form class="forfait" @submit=${jouerCode}><h2>Une carte trouvée ?</h2><label class="cases ${S.erreur ? 'non' : ''}"><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="Code de la carte" .value=${S.code} @input=${(e) => { S.code = e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4); e.target.value = S.code; S.erreur = ''; dessiner(); }}>${[0, 1, 2, 3].map((i) => html`<b class=${S.code.length === i ? 'ici' : ''}>${S.code[i] ?? ''}</b>`)}</label><p class="erreur" role="alert">${S.erreur}</p>${enMain && !S.erreur ? html`<p class="main">Termine d’abord « ${enMain.nom || TYPES[enMain.type].nom} ». Seul un piège qu’on te refile passe quand même.</p>` : nothing}<button class="btn" ?disabled=${S.code.length < 4 || S.occupe}>${S.occupe ? 'Un instant…' : 'Révéler la carte'}</button></form>
   <section class="corps">${m ? html`<button class="secret ${S.voir ? 'ouvert' : ''}" aria-expanded=${!!S.voir} @click=${() => { S.voir = !S.voir; dessiner(); }}>${S.voir ? html`<span class="qui">${avDe(m.cible)}</span><span><small>Mission secrète, ${PTS_MISSION} points à la fin</small><b>${m.texte}</b>${m.etat === true ? html`<i>Mission accomplie</i>` : nothing}<small>Ton atout : ${fa.nom}</small>${fa.texte}<small>Touche pour cacher</small></span>` : html`${svg(balise('secret'))}<span><b>Ta mission secrète</b><small>Touche pour la lire, à l’abri des regards</small></span>`}</button>` : nothing}
-  <h2>Mes cartes en cours</h2>${cs.length ? cs.map((p) => carte(p, actions(p))) : html`<p class="vide">Rien pour l’instant. Des codes sont cachés dans tout le chalet.</p>`}</section>`; };
+  <h2>Mes cartes en cours</h2>${cs.length ? cs.map((p) => carte(p, actions(p))) : html`<p class="vide">Rien pour l’instant. Des codes sont cachés dans tout le chalet.</p>`}
+  <div class="louche"><span><b>Quelqu’un fait un truc louche ?</b><small>C’est peut-être un défi secret&nbsp;: +${PTS_GRILLE} si tu as raison, −${PTS_ERREUR} sinon.</small></span>${mini('Je t’ai grillé !', () => { S.choix = { type: 'griller' }; dessiner(); })}</div></section>`; };
 
 /* ---------- la montagne ---------- */
 export function montagne(liste, moi) {
@@ -276,6 +304,10 @@ function prevenir() {
   const mien = (p) => (p.type === 'distri' ? p.cible : p.j) === S.moi;
   for (const c of S.demandes ?? []) { const p = pub().prises?.[c]; if (p && !p.fait && !p.ok && !p.non && !S.mj) { toast('Ton défi n’a pas été validé.', 'mal'); son.mal(); } }
   S.demandes = S.r.prises.filter((p) => jugeable(p) && mien(p)).map((p) => p.code);
+  // un de mes chronos arrive au bout
+  const enCours = S.r.prises.filter((p) => mien(p) && !p.ok && !p.non && !p.fait && p.dep);
+  for (const p of enCours) if (S.chronos?.includes(p.code) && !etatChrono(p, S.r.now).reste) { toast(`Temps écoulé pour « ${p.nom || TYPES[p.type].nom} ». Va le faire valider !`, 'bien'); son.bien(); }
+  S.chronos = enCours.filter((p) => etatChrono(p, S.r.now).reste).map((p) => p.code);
   if (S.alertes && alertes.some((a) => !S.alertes.includes(a)) && S.moi) son.alerte();
   S.alertes = alertes;
   // arrivé après le lancement : on tire sa mission à ce moment-là

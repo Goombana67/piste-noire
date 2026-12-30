@@ -1,6 +1,6 @@
 // Toutes les règles du jeu. Les scores ne sont jamais stockés : ils se déduisent des cartes
 // jouées, donc annuler une carte dans la vue MJ corrige tout le monde d'un coup.
-export const DUREE_VOTE = 120e3, DUREE_PIEGE = 120e3, PTS_MISSION = 3, PTS_REFUS = 4;
+export const DUREE_VOTE = 120e3, DUREE_PIEGE = 120e3, PTS_MISSION = 3, PTS_REFUS = 4, PTS_GRILLE = 1, PTS_ERREUR = 2;
 
 export const FACULTES = {
   bouclier: { nom: 'Peau dure', texte: 'Le premier coup de feu que tu reçois ne te coûte rien.' },
@@ -17,11 +17,30 @@ export const MISSIONS = {
   devant: { texte: 'Termine la soirée devant {X} au classement.', etat: (r, m, c, fin) => (fin ? r.scores[m] > r.scores[c] : null) },
   podium: { texte: 'Empêche {X} de finir dans les trois premières places.', etat: (r, m, c, fin) => (fin ? rang(r.scores, c) > 3 : null) },
   lanterne: { texte: 'Fais en sorte que {X} ne finisse pas en dernière place.', etat: (r, m, c, fin) => (fin ? Object.values(r.scores).some((s) => s < r.scores[c]) : null) },
-  jumeau: { texte: 'Termine avec 2 points d’écart maximum avec {X}.', etat: (r, m, c, fin) => (fin ? Math.abs(r.scores[m] - r.scores[c]) <= 2 : null) },
 };
 // L'heure de fin peut être fixée à l'avance : la partie s'arrête toute seule quand elle passe.
 export const estFinie = (pub, now) => !!pub.etat?.fin && now >= pub.etat.fin;
 export const rang = (scores, id) => 1 + Object.values(scores).filter((s) => s > scores[id]).length;
+
+// Une carte est « en main » tant que la personne doit encore agir. Un défi secret, à durée, ou déjà
+// envoyé en validation est mis de côté : il n'empêche pas de taper un nouveau code.
+export function bloque(p, moi) {
+  if (p.ok || p.non) return false;
+  if (p.type === 'tir') return p.j === moi && !p.cible;
+  if (p.type === 'distri' && p.j === moi && !p.cible) return true;
+  const aFaire = (p.type === 'defi' && p.j === moi) || (p.type === 'distri' && p.cible === moi && !!p.acc);
+  return aFaire && !p.fait && !p.duree;
+}
+export const secretEnCours = (p, id, now) => p.type === 'discret' && p.j === id && !p.ok && !p.non && !['gagne', 'perdu'].includes(etatVote(p, now).etat);
+/** Chrono d'un défi à durée : null sans durée, sinon { parti, reste }. */
+export const etatChrono = (p, now) => (p.duree ? { parti: !!p.dep, reste: p.dep ? Math.max(0, p.dep + p.duree * 6e4 - now) : p.duree * 6e4 } : null);
+const plat = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+/** Vrai si la consigne cite un prénom qu'on retrouve dans le pseudo : on ne se vise pas soi-même. */
+export function parleDe(texte = '', pseudo = '') {
+  const mots = new Set(plat(pseudo).split(/[^a-z0-9]+/).filter((m) => m.length > 2));
+  return [...texte.matchAll(/([.!?]\s+)?(\p{Lu}[\p{L}]+)/gu)].some((m) => m.index && !m[1] && mots.has(plat(m[2])));
+}
+export const HASARD = /\{hasard\}/gi;
 
 export const quorum = (base) => Math.max(1, Math.ceil(base / 2));
 
@@ -58,7 +77,7 @@ export function calculer(pub, maintenant) {
   const note = (id, t, genre, qui, texte, d = 0, avec) => r.journal.push({ id, t, genre, qui, texte, d, avec });
   const nom = (i) => joueurs[i]?.nom ?? 'Quelqu’un';
   const par = (p) => (p.temoin ? `, témoin : ${nom(p.temoin)}` : '');
-  const prises = Object.entries(pub.prises ?? {}).map(([code, p]) => ({ code, ...p })).sort((a, b) => a.t - b.t);
+  const prises = Object.entries(pub.prises ?? {}).map(([code, p]) => ({ code, ...p, ...(p.grille ? { non: p.grille.t } : {}) })).sort((a, b) => a.t - b.t);
   const chance = {};
 
   for (const p of prises) {
@@ -80,11 +99,12 @@ export function calculer(pub, maintenant) {
       if (p.ok) { plus(p.j, n); plus(p.cible, n); if (p.cible in r.reussis) r.reussis[p.cible]++; note(p.code, p.ok, 'distri', p.cible, `${nom(p.cible)} réussit le défi lancé par ${nom(p.j)}${par(p)}`, n, p.j); }
       if (p.non) { if (p.cible in r.rates) r.rates[p.cible]++; note(p.code, p.non, 'distri', p.cible, `${nom(p.cible)} ${rate} le défi lancé par ${nom(p.j)}`, cout, p.j); }
     } else if (p.type === 'discret') {
-      const v = etatVote(p, now);
-      if (p.non) { if (p.j in r.rates) r.rates[p.j]++; note(p.code, p.non, 'discret', p.j, `${nom(p.j)} ${rate} un défi discret`, cout); }
-      else if (p.ok) { plus(p.j, n); if (p.j in r.reussis) r.reussis[p.j]++; note(p.code, p.ok, 'discret', p.j, `${nom(p.j)} réussit un défi discret`, n); }
-      else if (v.etat === 'gagne') { plus(p.j, n); if (p.j in r.reussis) r.reussis[p.j]++; note(p.code, v.t, 'discret', p.j, `${nom(p.j)} réussit un défi discret`, n); }
-      else if (v.etat === 'perdu') { if (p.j in r.rates) r.rates[p.j]++; note(p.code, v.t, 'discret', p.j, `Défi discret refusé au vote pour ${nom(p.j)}`); }
+      const v = etatVote(p, now), g = p.grille;
+      if (g) { plus(g.j, PTS_GRILLE); if (p.j in r.rates) r.rates[p.j]++; note(p.code, g.t, 'grille', g.j, `${nom(g.j)} grille ${nom(p.j)} en plein défi secret`, PTS_GRILLE, p.j); }
+      else if (p.non) { if (p.j in r.rates) r.rates[p.j]++; note(p.code, p.non, 'discret', p.j, `${nom(p.j)} ${rate} un défi secret`, cout); }
+      else if (p.ok) { plus(p.j, n); if (p.j in r.reussis) r.reussis[p.j]++; note(p.code, p.ok, 'discret', p.j, `${nom(p.j)} réussit un défi secret`, n); }
+      else if (v.etat === 'gagne') { plus(p.j, n); if (p.j in r.reussis) r.reussis[p.j]++; note(p.code, v.t, 'discret', p.j, `${nom(p.j)} réussit un défi secret`, n); }
+      else if (v.etat === 'perdu') { if (p.j in r.rates) r.rates[p.j]++; note(p.code, v.t, 'discret', p.j, `Défi secret refusé au vote pour ${nom(p.j)}`); }
     } else if (p.type === 'piege') {
       const e = etatPiege(p, now, secrets);
       if (!e) continue;
@@ -101,6 +121,7 @@ export function calculer(pub, maintenant) {
     else if (f === 'miroir') { plus(p.j, -n); note(p.code, p.tt, 'tir', p.j, `${nom(p.j)} tire sur ${nom(p.cible)}… ricochet !`, -n, p.cible); }
     else { plus(p.cible, -n); note(p.code, p.tt, 'tir', p.cible, `${nom(p.j)} tire sur ${nom(p.cible)}`, -n, p.j); }
   }
+  for (const [id, a] of Object.entries(pub.accus ?? {})) { plus(a.de, -PTS_ERREUR); note(id, a.t, 'erreur', a.de, `${nom(a.de)} soupçonne ${nom(a.cible)} à tort`, -PTS_ERREUR, a.cible); }
   for (const [id, b] of Object.entries(pub.bonus ?? {})) { plus(b.j, b.d); note(id, b.t, 'mj', b.j, b.d > 0 ? `Le MJ récompense ${nom(b.j)}` : `Le MJ sanctionne ${nom(b.j)}`, b.d); }
 
   // Missions secrètes : jugées sur les scores d'avant missions, comptées seulement à la fin.
@@ -108,7 +129,7 @@ export function calculer(pub, maintenant) {
     if (!joueurs[id] || !joueurs[s.cible] || !MISSIONS[s.mission]) continue;
     r.missions[id] = { ...s, texte: MISSIONS[s.mission].texte.replaceAll('{X}', nom(s.cible)), etat: MISSIONS[s.mission].etat(r, id, s.cible, fini) };
   }
-  for (const i of ids) { r.stats[i].cartes = r.trouvees[i]; r.stats[i].defis = r.reussis[i]; }
+  for (const i of ids) { r.stats[i].cartes = r.trouvees[i] - (fini ? 0 : prises.filter((p) => secretEnCours(p, i, now)).length); /* un défi secret en cours ne se devine pas au compteur */ r.stats[i].defis = r.reussis[i]; }
   if (fini) for (const [id, m] of Object.entries(r.missions)) if (m.etat) r.scores[id] += PTS_MISSION;
   r.classement = ids.map((id) => ({ id, ...joueurs[id], pts: r.scores[id], rang: rang(r.scores, id) })).sort((a, b) => b.pts - a.pts || a.nom.localeCompare(b.nom));
   if (fini) r.titres = titres(r);

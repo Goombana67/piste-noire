@@ -17,7 +17,7 @@ const ids=Object.fromEntries(Object.entries(await db('public/joueurs')).map(([k,
 const secrets=await db('public/secrets');ok(Object.keys(secrets).length===5&&Object.entries(secrets).every(([k,s])=>s.cible!==k),'missions : 5, jamais soi-même');
 for(const k in secrets)await db(`public/secrets/${k}/faculte`,'PUT','veinard'); // atouts neutralisés pour des scores prévisibles
 await db(`public/secrets/${ids.Yoann}`,'PUT',{cible:ids.Tom,mission:'chute',faculte:'bouclier'});
-const cartes=await db('cartes');ok(Object.keys(cartes).length===64,'64 cartes');const pris=[];const de=(t)=>{const c=Object.keys(cartes).find(k=>cartes[k].type===t&&!pris.includes(k));pris.push(c);return c};
+const cartes=await db('cartes');ok(Object.keys(cartes).length===64,'64 cartes');const pris=[];const de=(t)=>{const c=Object.keys(cartes).find(k=>cartes[k].type===t&&!cartes[k].duree&&!pris.includes(k));pris.push(c);return c};
 const taper=async(n,c)=>{await J[n].locator('#code').fill(c.toLowerCase());await J[n].locator('.forfait .btn').click()}; const clic=(n,t)=>J[n].getByRole('button',{name:t}).last().click();
 await shot(J.Yoann,'07-jouer');
 let c=de('point');await Promise.all([taper('Léa',c),taper('Tom',c)]);await J.Léa.waitForTimeout(900);
@@ -32,11 +32,23 @@ c=de('discret');await taper('Camille',c);await clic('Camille','C’est noté');a
 await mj.getByRole('button',{name:'Validé'}).click();
 for(const [n,t] of [['Tom','defi'],['Léa','discret']]){c=de(t);await taper(n,c);await clic(n,'C’est noté');await shot(J[n],'15b-abandon-'+t);await clic(n,'Abandonner (−4)');await clic(n,'Confirmer : −4 points');await J[n].getByText('abandonne un défi').first().waitFor();}
 c=de('defi');await taper('Léa',c);await clic('Léa','C’est noté');await clic('Léa','C’est fait !');await clic('Léa','Demander au MJ');await mj.getByRole('button',{name:'Raté'}).click();await J.Léa.waitForTimeout(500);
+// hasard, prénom cité, un seul défi à la fois, chrono et défi secret grillé
+const poser=async(t,v)=>{const k=de(t);await db('cartes/'+k,'PATCH',v);return k};
+c=await poser('defi',{nom:'Pour Tom',texte:'Dis à Tom que tout va bien.'});await taper('Tom',c);await J.Tom.getByText('n’est pas pour toi').waitFor();ok(!(await db('public/prises/'+c)),'prénom cité : la carte reste en jeu');
+c=await poser('defi',{nom:'Tirage',texte:'Fais un cadeau à {hasard}.'});await taper('Tom',c);await J.Tom.getByText('Le sort a choisi').waitFor();await J.Tom.waitForTimeout(1900);await shot(J.Tom,'30-hasard');await clic('Tom','C’est noté');const h=await db('public/prises/'+c);ok(h.vise&&h.vise!==ids.Tom&&h.texte===`Fais un cadeau à ${noms.find(n=>ids[n]===h.vise)}.`,'hasard : un autre joueur est tiré');
+const c2=await poser('discret',{nom:'Une minute',texte:'Tiens une minute.',duree:1});await taper('Tom',c2);await J.Tom.getByText('Termine d’abord « Tirage ».',{exact:true}).waitFor();ok(!(await db('public/prises/'+c2)),'un seul défi à la fois');await shot(J.Tom,'31-bloque');
+await clic('Tom','C’est fait !');await clic('Tom','Demander au MJ');await J.Tom.waitForTimeout(400);await taper('Tom',c2);await clic('Tom','C’est noté');ok(true,'envoyé en validation : ne bloque plus');await mj.getByRole('button',{name:'Raté'}).click();
+await clic('Tom','C’est parti !');await J.Tom.waitForTimeout(500);ok(!(await J.Tom.getByRole('button',{name:'Je l’ai fait'}).count()),'chrono : pas de vote avant la fin');await J.Tom.locator('.carte').first().scrollIntoViewIfNeeded();await shot(J.Tom,'32-chrono');
+c=await poser('defi',{nom:'À côté',texte:'Saute.'});await taper('Tom',c);await clic('Tom','C’est noté');ok((await db('public/prises/'+c)).j===ids.Tom,'secret de côté : nouveau code accepté');await clic('Tom','C’est fait !');await clic('Tom','Demander au MJ');await mj.getByRole('button',{name:'Raté'}).click();
+await db(`public/prises/${c2}/dep`,'PUT',Date.now()-61e3);await J.Tom.getByText('Temps écoulé').waitFor();await J.Tom.getByRole('button',{name:'Je l’ai fait'}).waitFor();ok(true,'chrono fini : vote possible');
+const acc=async()=>{await clic('Mehdi','Je t’ai grillé !');await J.Mehdi.waitForTimeout(300);await shot(J.Mehdi,'33-griller');const t=J.Mehdi.locator('.feuille .tuile').nth(await J.Mehdi.locator('.feuille .tuile').allInnerTexts().then(x=>x.findIndex(y=>y.includes('Tom'))));await t.click();await J.Mehdi.waitForTimeout(150);await t.click()};
+await acc();await J.Mehdi.getByText('en plein défi secret').first().waitFor();const g2=await db('public/prises/'+c2);ok(g2.grille.j===ids.Mehdi&&!(await db('public/accus')),'défi secret grillé : perdu, +1 pour qui a vu juste');
+await J.Tom.waitForTimeout(400);await shot(J.Tom,'34-grille');await acc();await J.Mehdi.getByText('à tort').first().waitFor();ok(Object.keys(await db('public/accus')).length===1,'soupçon à tort enregistré');
 const cp=de('piege');await taper('Léa',cp);await J.Léa.waitForTimeout(700);await shot(J.Léa,'16-piege');if(await J.Yoann.locator('.voile').count())await J.Yoann.locator('.croix').click();await taper('Yoann',cp);await J.Léa.getByText('Piège refilé').waitFor();await clic('Yoann','Vite');ok(true,'piège refilé');
 await db(`public/prises/${cp}/passes/0/t`,'PUT',Date.now()-200e3);await db(`public/prises/${cp}/passes/1/t`,'PUT',Date.now()-121e3);await J.Yoann.waitForTimeout(1500);
 await mj.waitForTimeout(500);const lire=async(p)=>Object.fromEntries((await p.locator('.gens li').allInnerTexts()).map(x=>x.split('\n').slice(0,2)));
 await mj.getByRole('tab',{name:'Joueurs'}).click();await shot(mj,'17-mj-joueurs');const sc=await lire(mj);console.log(sc);
-const att={Yoann:1+2-1,Camille:1+3,Mehdi:-4,Léa:-4,Tom:-5};att[g]+=2;ok(noms.every(n=>parseInt(sc[n])===att[n]),'scores attendus '+JSON.stringify(att));
+const att={Yoann:1+2-1,Camille:1+3,Mehdi:-4+1-2,Léa:-4,Tom:-5};att[g]+=2;ok(noms.every(n=>parseInt(sc[n])===att[n]),'scores attendus '+JSON.stringify(att));
 await J.Yoann.locator('.secret').click();await shot(J.Yoann,'18-jouer-mission');await J.Yoann.locator('.nav button').nth(1).click();await J.Yoann.waitForTimeout(5000);await J.Yoann.screenshot({path:'vues/19-classement.png',fullPage:true});
 await mj.getByRole('tab',{name:'Cartes'}).click();await shot(mj,'20-mj-cartes');await mj.locator('.ligne',{hasText:cp}).click();await mj.waitForTimeout(400);await shot(mj,'21-mj-editeur');await mj.getByRole('button',{name:'Remettre en jeu'}).click();await mj.getByRole('button',{name:'Confirmer'}).click();await mj.waitForTimeout(700);await mj.getByRole('tab',{name:'Joueurs'}).click();ok(parseInt((await lire(mj)).Yoann)===3,'annuler le piège rend le point');
 await mj.getByRole('tab',{name:'Imprimer'}).click();for(const q of ['cartes','affiche-a4']){await mj.evaluate(q=>{document.body.dataset.impression=q},q);await mj.pdf({path:`${q}.pdf`,preferCSSPageSize:true,printBackground:true})}

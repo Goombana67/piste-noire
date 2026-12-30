@@ -1,13 +1,13 @@
 // Le paquet de départ. Tout se modifie ensuite dans la vue MJ, avant d'imprimer.
 export const TYPES = {
   point:   { nom: 'Point gratuit', pts: 1, aide: 'Le point tombe tout de suite. La carte ne sert qu’une fois.' },
-  defi:    { nom: 'Défi',          pts: 2, aide: 'Réalise-le dans la soirée devant quelqu’un. Ton témoin ou le MJ valide. Abandonner coûte 4 points.' },
+  defi:    { nom: 'Défi',          pts: 2, aide: 'Réalise-le dans la soirée devant quelqu’un. Ton témoin ou le MJ valide. Finis-le avant de taper un autre code. Abandonner coûte 4 points.' },
   tir:     { nom: 'Coup de feu',   pts: 1, aide: 'Choisis quelqu’un : cette personne perd 1 point.' },
   distri:  { nom: 'Distri-défi',   pts: 1, aide: 'Donne ce défi à quelqu’un. Si c’est réussi devant un témoin, vous gagnez 1 point chacun. Refuser lui coûte 4 points.' },
-  discret: { nom: 'Défi discret',  pts: 3, aide: 'Fais-le sans te faire repérer, puis annonce-le. Les autres votent pendant 2 minutes. Abandonner coûte 4 points.' },
+  discret: { nom: 'Défi secret',   pts: 3, aide: 'Si quelqu’un te grille dans l’appli, il est perdu. Il est mis de côté : tu peux jouer d’autres cartes en attendant. À la fin, les autres votent pendant 2 minutes. Abandonner coûte 4 points.' },
   piege:   { nom: 'Piège',         pts: 1, aide: 'Fais taper le code à quelqu’un d’autre en 2 minutes, sinon tu perds 1 point.' },
 };
-const c = (type, texte = '', nom = '') => ({ type, nom, texte, pts: TYPES[type].pts });
+const c = (type, texte = '', nom = '', duree) => ({ type, nom, texte, pts: TYPES[type].pts, ...(duree ? { duree } : {}) }); // durée en minutes
 export const PAQUET = [
   ...Array.from({ length: 12 }, () => c('point')),
   ...Array.from({ length: 10 }, () => c('tir')),
@@ -18,7 +18,7 @@ export const PAQUET = [
   c('defi', 'Organise une photo de groupe où tout le monde fait la même grimace.', 'La grimace officielle'),
   c('defi', 'Fais deviner un film en mime, sans un bruit, en moins d’une minute.', 'Mime sans frontières'),
   c('defi', 'Lance une chenille d’au moins quatre personnes.', 'La chenille redémarre'),
-  c('defi', 'Parle avec un accent de ton choix pendant dix minutes.', 'L’accent'),
+  c('defi', 'Parle avec un accent de ton choix pendant dix minutes.', 'L’accent', 10),
   c('defi', 'Présente la météo du 1er janvier comme à la télé, avec les gestes.', 'Le bulletin météo'),
   c('defi', 'Raconte une blague. Si personne ne rit, raconte-en une deuxième.', 'Humoriste d’un soir'),
   c('defi', 'Vends un objet banal du chalet comme au téléachat, pendant une minute.', 'Téléachat'),
@@ -32,12 +32,12 @@ export const PAQUET = [
   c('distri', 'Fais un compliment sincère à chaque personne de la pièce.', 'Pluie de compliments'),
   c('distri', 'Danse trente secondes sans musique, avec le plus grand sérieux.', 'Danse du silence'),
   c('distri', 'Raconte ta pire honte de l’année.', 'La honte de l’année'),
-  c('distri', 'Termine toutes tes phrases par « comme au ski » pendant dix minutes.', 'Comme au ski'),
+  c('distri', 'Termine toutes tes phrases par « comme au ski » pendant dix minutes.', 'Comme au ski', 10),
   c('distri', 'Montre la dernière photo de ton téléphone et explique-la.', 'Dernière photo'),
   c('distri', 'Invente un poème de quatre lignes sur la raclette.', 'Ode à la raclette'),
   c('distri', 'Tiens en équilibre sur un pied pendant qu’on te pose cinq questions.', 'Le flamant rose'),
   c('discret', 'Fais dire le mot « marmotte » à quelqu’un sans le prononcer toi-même.', 'Le mot marmotte'),
-  c('discret', 'Mets un objet du salon à un endroit absurde. Il doit y rester trente minutes sans remarque.', 'L’objet perdu'),
+  c('discret', 'Mets un objet du salon à un endroit absurde. Il doit y rester trente minutes sans remarque.', 'L’objet perdu', 30),
   c('discret', 'Copie tous les gestes de quelqu’un pendant cinq minutes.', 'Le miroir'),
   c('discret', 'Fais trinquer la même personne trois fois, avec trois raisons différentes.', 'Trois fois santé'),
   c('discret', 'Glisse les paroles d’une chanson connue dans une conversation sérieuse.', 'Parolier infiltré'),
