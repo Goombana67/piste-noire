@@ -106,7 +106,7 @@ async function jouerCode(e) {
       if (parleDe(carte.texte, nomDe(S.moi))) return rater('Cette carte n’est pas pour toi. Remets-la où tu l’as trouvée.');
       const autres = Object.keys(pub().joueurs).filter((i) => i !== S.moi), sort = carte.texte?.match(HASARD) && autres.length ? autres[Math.floor(Math.random() * autres.length)] : null;
       if (carte.texte) carte.texte = carte.texte.replace(HASARD, sort ? nomDe(sort) : 'quelqu’un');
-      const base = { ...(carte.duel ? { duel: true } : {}), ...(carte.seul ? { seul: true } : {}), ...(carte.choix ? { choix: carte.choix } : {}), ...(sort ? { vise: sort } : {}), ...(carte.duree ? { duree: carte.duree } : {}), type: carte.type, pts: carte.pts ?? 1, j: S.moi, t: TS, ...(carte.texte ? { texte: carte.texte } : {}), ...(carte.nom ? { nom: carte.nom } : {}), ...(carte.type === 'piege' ? { passes: { 0: { j: S.moi, t: TS } } } : {}) };
+      const base = { ...(carte.don ? { don: carte.don } : {}), ...(carte.duel ? { duel: true } : {}), ...(carte.seul ? { seul: true } : {}), ...(carte.choix ? { choix: carte.choix } : {}), ...(sort ? { vise: sort } : {}), ...(carte.duree ? { duree: carte.duree } : {}), type: carte.type, pts: carte.pts ?? 1, j: S.moi, t: TS, ...(carte.texte ? { texte: carte.texte } : {}), ...(carte.nom ? { nom: carte.nom } : {}), ...(carte.type === 'piege' ? { passes: { 0: { j: S.moi, t: TS } } } : {}) };
       const r = await net.prendre('public/prises/' + code, base);
       if (!r.pris) return reveler(code, r.v);
       p = r.v;
@@ -125,7 +125,7 @@ function reveler(code, p) {
   S.code = ''; S.erreur = ''; S.revele = { code, ...p }; document.activeElement?.blur();
   if (p.type === 'piege') son.mal(); else { son.bien(); if (p.type === 'point') confettis(); }
 }
-const enonce = (p) => html`<div>${p.nom ? html`<p class="intitule">${p.nom}</p>` : nothing}<p class="consigne">${p.texte}</p>${p.option ? html`<p><b>Choix : ${p.option}, ${pluriel(p.pts, 'point')}</b></p>` : nothing}</div>`;
+const enonce = (p) => html`<div>${p.nom ? html`<p class="intitule">${p.nom}</p>` : nothing}<p class="consigne">${p.j === S.moi && p.don ? p.don : p.texte}</p>${p.option ? html`<p><b>Choix : ${p.option}, ${pluriel(p.pts, 'point')}</b></p>` : nothing}</div>`;
 const maj = (code, v) => net.patch(Object.fromEntries(Object.entries(v).map(([k, x]) => [`prises/${code}/${k}`, x])));
 
 const CHUT = 'Ne dis à personne que c’est un défi avant de l’avoir fini.';
@@ -137,7 +137,7 @@ function revelation() {
   return html`<div class="revele t-${p.type}" role="dialog" aria-modal="true" aria-label=${T.nom}><div class="dedans">${svg(balise(p.type))}${p.nom ? html`<p class="genre">${T.nom}, ${p.choix ? `${p.choix.map((o) => o.pts).join(' ou ')} points` : pluriel(p.pts, 'point')}</p>` : nothing}<h1>${p.nom || T.nom}</h1>
     ${p.type === 'point' ? html`<p class="gros">${points(veinard?.d ?? p.pts)}</p>` : nothing}
     ${p.type === 'piege' ? html`${p.refile ? html`<p class="consigne">${nomDe(p.refile)} vient de te piéger.</p>` : nothing}<p class="code-geant">${p.code}</p>` : nothing}
-    ${p.vise ? html`<div class="sort">${avDe(p.vise)}<b>Le sort a choisi ${nomDe(p.vise)}</b></div>` : nothing}${p.texte ? html`<p class="consigne">${p.texte}</p>` : nothing}${p.type === 'discret' ? html`<p class="chut">${CHUT}</p>` : nothing}${p.duree ? html`<p><b>Durée : ${duree(p.duree)}.</b> Lance le chrono quand tu commences.</p>` : nothing}<p>${p.duel && p.vise ? `Si tu gagnes, les ${p.pts} points sont pour toi. Si tu perds, ils vont à ${nomDe(p.vise)}. Finis-le avant de taper un autre code. Abandonner coûte ${PTS_REFUS} points.` : p.seul ? T.aide.replace('vous gagnez 1 point chacun', `tu gagnes ${pluriel(p.pts, 'point')}`) : T.aide}</p></div><button class="btn clair" @click=${b[1]}>${b[0]}</button></div>`;
+    ${p.vise ? html`<div class="sort">${avDe(p.vise)}<b>Le sort a choisi ${nomDe(p.vise)}</b></div>` : nothing}${p.texte ? html`<p class="consigne">${p.don || p.texte}</p>` : nothing}${p.type === 'discret' ? html`<p class="chut">${CHUT}</p>` : nothing}${p.duree ? html`<p><b>Durée : ${duree(p.duree)}.</b> Lance le chrono quand tu commences.</p>` : nothing}<p>${p.duel && p.vise ? `Si tu gagnes, les ${p.pts} points sont pour toi. Si tu perds, ils vont à ${nomDe(p.vise)}. Abandonner coûte ${PTS_REFUS} points.` : p.seul ? T.aide.replace('vous gagnez 1 point chacun', `tu gagnes ${pluriel(p.pts, 'point')}`) : T.aide}</p></div><button class="btn clair" @click=${b[1]}>${b[0]}</button></div>`;
 }
 
 const choisir = () => {
@@ -233,7 +233,7 @@ function mesCartes() {
     return p.type !== 'point';
   }).sort((a, b) => (b.type === 'piege') - (a.type === 'piege') || b.t - a.t);
 }
-export const carte = (p, act) => html`<article class="carte"><div class="cote t-${p.type}">${svg(picto(p.type))}</div><div class="fond">${p.nom ? html`<small class="genre">${TYPES[p.type].nom}</small>` : nothing}<h3>${p.nom || TYPES[p.type].nom}${p.type === 'piege' ? html` <span class="code">${p.code}</span>` : nothing}</h3>${p.texte ? html`<p>${p.texte}</p>` : nothing}${p.option ? html`<p><b>Choix : ${p.option}, ${pluriel(p.pts, 'point')}</b></p>` : nothing}<div class="act">${act}</div></div></article>`;
+export const carte = (p, act) => html`<article class="carte"><div class="cote t-${p.type}">${svg(picto(p.type))}</div><div class="fond">${p.nom ? html`<small class="genre">${TYPES[p.type].nom}</small>` : nothing}<h3>${p.nom || TYPES[p.type].nom}${p.type === 'piege' ? html` <span class="code">${p.code}</span>` : nothing}</h3>${p.texte ? html`<p>${p.j === S.moi && p.don ? p.don : p.texte}</p>` : nothing}${p.option ? html`<p><b>Choix : ${p.option}, ${pluriel(p.pts, 'point')}</b></p>` : nothing}<div class="act">${act}</div></div></article>`;
 
 const minuit = () => {
   const reste = (pub().etat?.fin ?? 0) - net.now();

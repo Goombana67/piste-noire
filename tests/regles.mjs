@@ -12,9 +12,8 @@ const m=(mission,pub,fin)=>calculer({joueurs:J,etat:{debut:1,...(fin?{fin:500}:{
 const tir=(j,cible,t)=>({type:'tir',pts:1,j,cible,t,tt:t}), piege=(x,y)=>({type:'piege',pts:1,j:x,t:1,passes:[{j:x,t:1},{j:y,t:9}]});
 for(const [k,oui,non] of [
   ['sniper',{prises:{X:tir('a','b',2)}},{prises:{X:tir('c','b',2)}}],
-  ['patate',{prises:{X:piege('a','b')}},{prises:{X:piege('c','b')}}],
+  ['patate',{prises:{X:piege('c','b')}},{prises:{X:piege('c','a')}}],
   ['claques',{prises:{X:tir('c','b',2),Y:tir('a','b',3)}},{prises:{X:tir('c','b',2)}}],
-  ['cadeau',{prises:{X:{type:'distri',pts:1,j:'a',cible:'b',t:1,ok:3}}},{prises:{X:{type:'distri',pts:1,j:'a',cible:'b',t:1,non:3}}}],
   ['temoin',{prises:{X:{type:'defi',pts:2,j:'a',temoin:'b',t:1,ok:3}}},{prises:{X:{type:'defi',pts:2,j:'a',temoin:'c',t:1,ok:3}}}],
   ['parano',{accus:{q:{de:'b',cible:'c',t:3}}},{accus:{q:{de:'c',cible:'b',t:3}}}],
   ['balance',{prises:{X:{type:'discret',pts:3,j:'b',t:1,grille:{j:'a',t:3}}}},{prises:{X:{type:'discret',pts:3,j:'b',t:1,grille:{j:'c',t:3}}}}],

@@ -18,10 +18,9 @@ export const MISSIONS = {
   podium: { texte: 'Empêche {X} de finir dans les trois premières places.', etat: (r, m, c, fin) => (fin ? rang(r.scores, c) > 3 : null) },
   lanterne: { texte: 'Fais en sorte que {X} ne finisse pas en dernière place.', etat: (r, m, c, fin) => (fin ? Object.values(r.scores).some((s) => s < r.scores[c]) : null) },
   sniper: { texte: 'Tire toi-même un coup de feu sur {X}.', etat: (r, m, c, fin) => r.liens.has(`tir:${m}:${c}`) || (fin ? false : null) },
-  patate: { texte: 'Refile un piège à {X}.', etat: (r, m, c, fin) => r.liens.has(`patate:${m}:${c}`) || (fin ? false : null) },
+  patate: { texte: 'Arrange-toi pour que {X} se retrouve avec un piège entre les mains.', etat: (r, m, c, fin) => r.pieges[c] > 0 || (fin ? false : null) },
   claques: { texte: 'Fais en sorte que {X} se prenne au moins 2 coups de feu dans la soirée.', etat: (r, m, c, fin) => r.stats[c].recus >= 2 || (fin ? false : null) },
   garde: { texte: 'Protège {X} : aucun coup de feu ne doit l’atteindre de la soirée.', etat: (r, m, c, fin) => (r.stats[c].recus ? false : fin || null) },
-  cadeau: { texte: 'Donne un distri-défi à {X} et fais-le-lui réussir.', etat: (r, m, c, fin) => r.liens.has(`distri:${m}:${c}`) || (fin ? false : null) },
   temoin: { texte: 'Fais valider un de tes défis par {X}.', etat: (r, m, c, fin) => r.liens.has(`temoin:${c}:${m}`) || (fin ? false : null) },
   parano: { texte: 'Pousse {X} à accuser quelqu’un à tort.', etat: (r, m, c, fin) => r.stats[c].erreurs > 0 || (fin ? false : null) },
   balance: { texte: 'Démasque {X} pendant un de ses défis secrets.', etat: (r, m, c, fin) => r.liens.has(`grille:${m}:${c}`) || (fin ? false : null) },
@@ -79,7 +78,7 @@ export function calculer(pub, maintenant) {
   const joueurs = pub.joueurs ?? {}, ids = Object.keys(joueurs), secrets = pub.secrets ?? {}, fini = estFinie(pub, maintenant);
   const now = fini ? Math.min(maintenant, pub.etat.fin) : maintenant;
   const zero = () => Object.fromEntries(ids.map((i) => [i, 0]));
-  const r = { scores: zero(), pertes: zero(), rates: zero(), reussis: zero(), trouvees: zero(), journal: [], missions: {}, liens: new Set(), fini };
+  const r = { scores: zero(), pertes: zero(), rates: zero(), reussis: zero(), trouvees: zero(), pieges: zero(), journal: [], missions: {}, liens: new Set(), fini };
   const lien = (genre, de, a) => r.liens.add(`${genre}:${de}:${a}`); // qui a fait quoi à qui, pour les missions
   r.stats = Object.fromEntries(ids.map((i) => [i, { cartes: 0, defis: 0, tirs: 0, recus: 0, refiles: 0, temoin: 0, erreurs: 0 }]));
   const stat = (id, k) => { if (r.stats[id]) r.stats[id][k]++; };
@@ -93,7 +92,6 @@ export function calculer(pub, maintenant) {
   for (const p of prises) {
     const n = p.pts ?? 1;
     if (p.ok && p.temoin) { stat(p.temoin, 'temoin'); lien('temoin', p.temoin, p.type === 'distri' ? p.cible : p.j); }
-    if (p.ok && p.type === 'distri') lien('distri', p.j, p.cible);
     if (p.type !== 'piege' && p.j in r.trouvees) r.trouvees[p.j]++;
     // Refuser ou abandonner coûte des points ; tenter et rater n'en coûte pas.
     if (p.non && p.aba) plus(p.type === 'distri' && p.cible ? p.cible : p.j, -PTS_REFUS);
@@ -125,8 +123,8 @@ export function calculer(pub, maintenant) {
     } else if (p.type === 'piege') {
       const e = etatPiege(p, now, secrets);
       if (!e) continue;
-      for (const x of new Set(e.passes.map((y) => y.j))) if (x in r.trouvees) r.trouvees[x]++;
-      e.passes.slice(0, -1).forEach((x, i) => { stat(x.j, 'refiles'); lien('patate', x.j, e.passes[i + 1].j); });
+      for (const x of new Set(e.passes.map((y) => y.j))) if (x in r.trouvees) { r.trouvees[x]++; r.pieges[x]++; }
+      e.passes.slice(0, -1).forEach((x) => stat(x.j, 'refiles'));
       if (e.explose) { plus(e.porteur, -n); note(p.code, e.fin, 'piege', e.porteur, `Le piège se referme sur ${nom(e.porteur)}`, -n); }
     }
   }

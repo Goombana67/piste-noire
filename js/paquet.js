@@ -1,10 +1,10 @@
 // Le paquet de départ. Tout se modifie ensuite dans la vue MJ, avant d'imprimer.
 export const TYPES = {
   point:   { nom: 'Point gratuit', pts: 1, aide: 'Le point tombe tout de suite. La carte ne sert qu’une fois.' },
-  defi:    { nom: 'Défi',          pts: 2, aide: 'Réalise-le dans la soirée devant quelqu’un. Ton témoin ou le MJ valide. Finis-le avant de taper un autre code. Abandonner coûte 4 points.' },
+  defi:    { nom: 'Défi',          pts: 2, aide: 'Fais-le devant un témoin avant de taper un autre code. Abandonner coûte 4 points.' },
   tir:     { nom: 'Coup de feu',   pts: 1, aide: 'Choisis quelqu’un : cette personne perd 1 point.' },
-  distri:  { nom: 'Distri-défi',   pts: 1, aide: 'Donne ce défi à quelqu’un. Si c’est réussi devant un témoin, vous gagnez 1 point chacun. Refuser lui coûte 4 points.' },
-  discret: { nom: 'Défi secret',   pts: 3, aide: 'Si quelqu’un te grille dans l’appli, il est perdu. Il est mis de côté : tu peux jouer d’autres cartes en attendant. À la fin, les autres votent pendant 2 minutes. Abandonner coûte 4 points.' },
+  distri:  { nom: 'Distri-défi',   pts: 1, aide: 'Si c’est réussi devant un témoin, vous gagnez 1 point chacun. Refuser coûte 4 points.' },
+  discret: { nom: 'Défi secret',   pts: 3, aide: 'Si quelqu’un te grille, c’est perdu. À la fin, les autres votent. Abandonner coûte 4 points.' },
   piege:   { nom: 'Piège',         pts: 1, aide: 'Fais taper le code à quelqu’un d’autre en 2 minutes, sinon tu perds 1 point.' },
 };
 // Les règles, telles qu'on les lit dans l'appli et sur la feuille A4 à afficher. Sans dévoiler les défis.
