@@ -1,10 +1,10 @@
 // Le paquet de départ. Tout se modifie ensuite dans la vue MJ, avant d'imprimer.
 export const TYPES = {
   point:   { nom: 'Point gratuit', pts: 1, aide: 'Le point tombe tout de suite. La carte ne sert qu’une fois.' },
-  defi:    { nom: 'Défi',          pts: 2, aide: 'Réalise-le dans la soirée devant quelqu’un. Ton témoin ou le MJ valide.' },
+  defi:    { nom: 'Défi',          pts: 2, aide: 'Réalise-le dans la soirée devant quelqu’un. Ton témoin ou le MJ valide. Abandonner coûte 4 points.' },
   tir:     { nom: 'Coup de feu',   pts: 1, aide: 'Choisis quelqu’un : cette personne perd 1 point.' },
-  distri:  { nom: 'Distri-défi',   pts: 1, aide: 'Donne ce défi à quelqu’un. Si c’est réussi devant un témoin, vous gagnez 1 point chacun.' },
-  discret: { nom: 'Défi discret',  pts: 3, aide: 'Fais-le sans te faire repérer, puis annonce-le. Les autres votent pendant 2 minutes.' },
+  distri:  { nom: 'Distri-défi',   pts: 1, aide: 'Donne ce défi à quelqu’un. Si c’est réussi devant un témoin, vous gagnez 1 point chacun. Refuser lui coûte 4 points.' },
+  discret: { nom: 'Défi discret',  pts: 3, aide: 'Fais-le sans te faire repérer, puis annonce-le. Les autres votent pendant 2 minutes. Abandonner coûte 4 points.' },
   piege:   { nom: 'Piège',         pts: 1, aide: 'Fais taper le code à quelqu’un d’autre en 2 minutes, sinon tu perds 1 point.' },
 };
 const c = (type, texte = '', nom = '') => ({ type, nom, texte, pts: TYPES[type].pts });

@@ -1,7 +1,7 @@
 import { html, render, nothing } from '../vendor/lit-html.js';
 import { unsafeHTML } from '../vendor/directives/unsafe-html.js';
 import { Reseau, TS, empreinte } from './reseau.js';
-import { calculer, etatVote, etatPiege, MISSIONS, FACULTES, PTS_MISSION, DUREE_VOTE, resume } from './logique.js';
+import { calculer, etatVote, etatPiege, MISSIONS, FACULTES, PTS_MISSION, PTS_REFUS, DUREE_VOTE, resume } from './logique.js';
 import { TYPES, nouvelleCle, paquetInitial } from './paquet.js';
 import { avatar, avatarHasard, affiche, balise, picto, PIECES, PIECES_NOMS, FONDS } from './dessins.js';
 import { son, toast, confettis } from './effets.js';
@@ -142,8 +142,8 @@ const choisir = () => {
 };
 export const feuille = (titre, corps, fermer) => html`<div class="voile" @click=${(e) => e.target === e.currentTarget && fermer?.()}><div class="feuille" role="dialog" aria-modal="true" aria-label=${titre}><div class="tete"><h2>${titre}</h2>${fermer ? html`<button class="croix" aria-label="Fermer" @click=${fermer}>×</button>` : nothing}</div>${corps}</div></div>`;
 
-const offre = (p) => feuille(`${nomDe(p.j)} te lance un défi`, html`<div class="duo">${avDe(p.j)}${svg(balise('distri'))}${avDe(S.moi)}</div>${enonce(p)}<p>Si tu le réussis, vous gagnez ${pluriel(p.pts, 'point')} chacun.</p>
-  <div class="paire"><button class="btn clair" ?disabled=${S.occupe} @click=${() => agir(() => maj(p.code, { [`refus/${S.moi}`]: TS, cible: null }))}>Je refuse</button><button class="btn" ?disabled=${S.occupe} @click=${() => agir(async () => { await maj(p.code, { acc: TS }); son.bien(); })}>J’accepte</button></div>`);
+const offre = (p) => feuille(`${nomDe(p.j)} te lance un défi`, html`<div class="duo">${avDe(p.j)}${svg(balise('distri'))}${avDe(S.moi)}</div>${enonce(p)}<p>Si tu le réussis, vous gagnez ${pluriel(p.pts, 'point')} chacun. Si tu refuses ou abandonnes, tu perds ${PTS_REFUS} points.</p>
+  <div class="paire"><button class="btn clair" ?disabled=${S.occupe} @click=${() => sur('refus' + p.code, () => agir(() => maj(p.code, { [`refus/${S.moi}`]: TS, cible: null })))}>${S.confirme === 'refus' + p.code ? `Confirmer : −${PTS_REFUS}` : `Refuser (−${PTS_REFUS})`}</button><button class="btn" ?disabled=${S.occupe} @click=${() => agir(async () => { await maj(p.code, { acc: TS }); son.bien(); })}>J’accepte</button></div>`);
 
 const jaugeVote = (v) => html`<div class="jauge"><i style="width:${Math.max(0, (v.fin - S.r.now) / DUREE_VOTE * 100)}%"></i></div><p class="petit">${chrono(v.fin - S.r.now)} restantes, ${v.oui + v.non} vote${v.oui + v.non > 1 ? 's' : ''} sur ${v.q} nécessaire${v.q > 1 ? 's' : ''}</p>`;
 const voter = (p) => { const v = etatVote(p, S.r.now), vote = (x) => agir(async () => { await net.poser(`public/prises/${p.code}/votes/${S.moi}`, { v: x, t: TS }); son.tic(); });
@@ -151,7 +151,7 @@ const voter = (p) => { const v = etatVote(p, S.r.now), vote = (x) => agir(async 
   <div class="paire"><button class="btn rouge" ?disabled=${S.occupe} @click=${() => vote(false)}>Non, grillé</button><button class="btn vert" ?disabled=${S.occupe} @click=${() => vote(true)}>Oui, bravo</button></div>`, () => { S.ignore.add(cleVote(p)); dessiner(); }); };
 
 const mini = (t, f, c = '') => html`<button class="mini ${c}" ?disabled=${S.occupe} @click=${f}>${t}</button>`;
-const abandon = (p) => mini(S.confirme === p.code ? 'Sûr ?' : 'Abandonner', () => sur(p.code, () => agir(() => maj(p.code, { non: TS }))), 'doux');
+const abandon = (p) => mini(S.confirme === p.code ? `Confirmer : −${PTS_REFUS} points` : `Abandonner (−${PTS_REFUS})`, () => sur(p.code, () => agir(() => maj(p.code, { non: TS, aba: true }))), 'doux');
 // Un défi ne se valide jamais tout seul : un témoin ou le MJ confirme. Les personnes qui y gagnent sont exclues.
 const jugeable = (p) => (p.type === 'defi' || (p.type === 'distri' && p.acc)) && p.fait && !p.ok && !p.non;
 function demande(p) {

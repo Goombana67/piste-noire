@@ -1,6 +1,6 @@
 // Toutes les règles du jeu. Les scores ne sont jamais stockés : ils se déduisent des cartes
 // jouées, donc annuler une carte dans la vue MJ corrige tout le monde d'un coup.
-export const DUREE_VOTE = 120e3, DUREE_PIEGE = 120e3, PTS_MISSION = 3;
+export const DUREE_VOTE = 120e3, DUREE_PIEGE = 120e3, PTS_MISSION = 3, PTS_REFUS = 4;
 
 export const FACULTES = {
   bouclier: { nom: 'Peau dure', texte: 'Le premier coup de feu que tu reçois ne te coûte rien.' },
@@ -65,20 +65,23 @@ export function calculer(pub, maintenant) {
     const n = p.pts ?? 1;
     if (p.ok && p.temoin) stat(p.temoin, 'temoin');
     if (p.type !== 'piege' && p.j in r.trouvees) r.trouvees[p.j]++;
+    // Refuser ou abandonner coûte des points ; tenter et rater n'en coûte pas.
+    if (p.non && p.aba) plus(p.type === 'distri' ? p.cible : p.j, -PTS_REFUS);
+    const cout = p.aba ? -PTS_REFUS : 0, rate = p.aba ? 'abandonne' : 'rate';
     if (p.type === 'point') {
       const d = secrets[p.j]?.faculte === 'veinard' && !chance[p.j] ? n + 1 : n;
       chance[p.j] = 1; plus(p.j, d);
       note(p.code, p.t, 'point', p.j, `${nom(p.j)} trouve un point gratuit`, d);
     } else if (p.type === 'defi') {
       if (p.ok) { plus(p.j, n); if (p.j in r.reussis) r.reussis[p.j]++; note(p.code, p.ok, 'defi', p.j, `${nom(p.j)} réussit un défi${par(p)}`, n); }
-      if (p.non) { if (p.j in r.rates) r.rates[p.j]++; note(p.code, p.non, 'defi', p.j, `${nom(p.j)} rate un défi`); }
+      if (p.non) { if (p.j in r.rates) r.rates[p.j]++; note(p.code, p.non, 'defi', p.j, `${nom(p.j)} ${rate} un défi`, cout); }
     } else if (p.type === 'distri') {
-      for (const [k, t] of Object.entries(p.refus ?? {})) { if (k in r.rates) r.rates[k]++; note(p.code + k, t, 'distri', k, `${nom(k)} refuse le défi lancé par ${nom(p.j)}`, 0, p.j); }
+      for (const [k, t] of Object.entries(p.refus ?? {})) { plus(k, -PTS_REFUS); if (k in r.rates) r.rates[k]++; note(p.code + k, t, 'distri', k, `${nom(k)} refuse le défi lancé par ${nom(p.j)}`, -PTS_REFUS, p.j); }
       if (p.ok) { plus(p.j, n); plus(p.cible, n); if (p.cible in r.reussis) r.reussis[p.cible]++; note(p.code, p.ok, 'distri', p.cible, `${nom(p.cible)} réussit le défi lancé par ${nom(p.j)}${par(p)}`, n, p.j); }
-      if (p.non) { if (p.cible in r.rates) r.rates[p.cible]++; note(p.code, p.non, 'distri', p.cible, `${nom(p.cible)} rate le défi lancé par ${nom(p.j)}`, 0, p.j); }
+      if (p.non) { if (p.cible in r.rates) r.rates[p.cible]++; note(p.code, p.non, 'distri', p.cible, `${nom(p.cible)} ${rate} le défi lancé par ${nom(p.j)}`, cout, p.j); }
     } else if (p.type === 'discret') {
       const v = etatVote(p, now);
-      if (p.non) { if (p.j in r.rates) r.rates[p.j]++; note(p.code, p.non, 'discret', p.j, `${nom(p.j)} abandonne un défi discret`); }
+      if (p.non) { if (p.j in r.rates) r.rates[p.j]++; note(p.code, p.non, 'discret', p.j, `${nom(p.j)} ${rate} un défi discret`, cout); }
       else if (p.ok) { plus(p.j, n); if (p.j in r.reussis) r.reussis[p.j]++; note(p.code, p.ok, 'discret', p.j, `${nom(p.j)} réussit un défi discret`, n); }
       else if (v.etat === 'gagne') { plus(p.j, n); if (p.j in r.reussis) r.reussis[p.j]++; note(p.code, v.t, 'discret', p.j, `${nom(p.j)} réussit un défi discret`, n); }
       else if (v.etat === 'perdu') { if (p.j in r.rates) r.rates[p.j]++; note(p.code, v.t, 'discret', p.j, `Défi discret refusé au vote pour ${nom(p.j)}`); }
