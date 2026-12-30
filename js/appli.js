@@ -1,7 +1,7 @@
 import { html, render, nothing } from '../vendor/lit-html.js';
 import { unsafeHTML } from '../vendor/directives/unsafe-html.js';
 import { Reseau, TS, empreinte } from './reseau.js';
-import { calculer, etatVote, etatPiege, MISSIONS, FACULTES, PTS_MISSION, DUREE_VOTE } from './logique.js';
+import { calculer, etatVote, etatPiege, MISSIONS, FACULTES, PTS_MISSION, DUREE_VOTE, resume } from './logique.js';
 import { TYPES, nouvelleCle, paquetInitial } from './paquet.js';
 import { avatar, avatarHasard, affiche, balise, picto, PIECES, PIECES_NOMS, FONDS } from './dessins.js';
 import { son, toast, confettis } from './effets.js';
@@ -100,7 +100,7 @@ async function jouerCode(e) {
     if (!carte || !TYPES[carte.type]) return rater('Ce code n’existe pas. Vérifie les lettres.');
     let p = pub().prises?.[code];
     if (!p) {
-      const base = { type: carte.type, pts: carte.pts ?? 1, j: S.moi, t: TS, ...(carte.texte ? { texte: carte.texte } : {}), ...(carte.type === 'piege' ? { passes: { 0: { j: S.moi, t: TS } } } : {}) };
+      const base = { type: carte.type, pts: carte.pts ?? 1, j: S.moi, t: TS, ...(carte.texte ? { texte: carte.texte } : {}), ...(carte.nom ? { nom: carte.nom } : {}), ...(carte.type === 'piege' ? { passes: { 0: { j: S.moi, t: TS } } } : {}) };
       const r = await net.prendre('public/prises/' + code, base);
       if (!r.pris) return reveler(code, r.v);
       p = r.v;
@@ -119,13 +119,14 @@ function reveler(code, p) {
   S.code = ''; S.erreur = ''; S.revele = { code, ...p }; document.activeElement?.blur();
   if (p.type === 'piege') son.mal(); else { son.bien(); if (p.type === 'point') confettis(); }
 }
+const enonce = (p) => html`<div>${p.nom ? html`<p class="intitule">${p.nom}</p>` : nothing}<p class="consigne">${p.texte}</p></div>`;
 const maj = (code, v) => net.patch(Object.fromEntries(Object.entries(v).map(([k, x]) => [`prises/${code}/${k}`, x])));
 
 function revelation() {
   const p = S.revele, T = TYPES[p.type], veinard = p.type === 'point' && S.r.journal.find((x) => x.id === p.code);
   const fermer = () => { S.revele = null; dessiner(); };
   const b = { tir: ['Choisir ma cible', () => { S.choix = { code: p.code, type: 'tir' }; fermer(); }], distri: ['Choisir à qui le donner', () => { S.choix = { code: p.code, type: 'distri' }; fermer(); }], point: ['Merci !', fermer], piege: ['Vite, je le refile', fermer] }[p.type] ?? ['C’est noté', fermer];
-  return html`<div class="revele t-${p.type}" role="dialog" aria-modal="true" aria-label=${T.nom}><div class="dedans">${svg(balise(p.type))}<h1>${T.nom}</h1>
+  return html`<div class="revele t-${p.type}" role="dialog" aria-modal="true" aria-label=${T.nom}><div class="dedans">${svg(balise(p.type))}${p.nom ? html`<p class="genre">${T.nom}, ${pluriel(p.pts, 'point')}</p>` : nothing}<h1>${p.nom || T.nom}</h1>
     ${p.type === 'point' ? html`<p class="gros">${points(veinard?.d ?? p.pts)}</p>` : nothing}
     ${p.type === 'piege' ? html`${p.refile ? html`<p class="consigne">${nomDe(p.refile)} vient de te piéger.</p>` : nothing}<p class="code-geant">${p.code}</p>` : nothing}
     ${p.texte ? html`<p class="consigne">${p.texte}</p>` : nothing}<p>${T.aide}</p></div><button class="btn clair" @click=${b[1]}>${b[0]}</button></div>`;
@@ -133,34 +134,53 @@ function revelation() {
 
 const choisir = () => {
   const { code, type } = S.choix, p = pub().prises?.[code]; if (!p) return nothing;
+  if (type === 'temoin') return p.ok || p.non ? nothing : choisirTemoin({ code, ...p });
   const js = S.r.classement.filter((j) => j.id !== S.moi && !p.refus?.[j.id]);
-  return feuille(type === 'tir' ? 'Sur qui tu tires ?' : 'À qui tu donnes ce défi ?', html`${p.texte ? html`<p>${p.texte}</p>` : nothing}<div class="grille">${js.map((j) => html`<button class="tuile" ?disabled=${S.occupe} @click=${() => agir(async () => {
+  return feuille(type === 'tir' ? 'Sur qui tu tires ?' : 'À qui tu donnes ce défi ?', html`${p.texte ? enonce(p) : nothing}<div class="grille">${js.map((j) => html`<button class="tuile" ?disabled=${S.occupe} @click=${() => agir(async () => {
     await maj(code, type === 'tir' ? { cible: j.id, tt: TS } : { cible: j.id }); S.choix = null; type === 'tir' ? son.mal() : toast(`Défi envoyé à ${j.nom}.`);
   })}>${svg(avatar(j.av))}<span>${j.nom}</span><small>${j.pts} pt${Math.abs(j.pts) > 1 ? 's' : ''}</small></button>`)}</div>${js.length ? nothing : html`<p>Plus personne à choisir.</p>`}`, () => { S.choix = null; dessiner(); });
 };
 export const feuille = (titre, corps, fermer) => html`<div class="voile" @click=${(e) => e.target === e.currentTarget && fermer?.()}><div class="feuille" role="dialog" aria-modal="true" aria-label=${titre}><div class="tete"><h2>${titre}</h2>${fermer ? html`<button class="croix" aria-label="Fermer" @click=${fermer}>×</button>` : nothing}</div>${corps}</div></div>`;
 
-const offre = (p) => feuille(`${nomDe(p.j)} te lance un défi`, html`<div class="duo">${avDe(p.j)}${svg(balise('distri'))}${avDe(S.moi)}</div><p class="consigne">${p.texte}</p><p>Si tu le réussis, vous gagnez ${pluriel(p.pts, 'point')} chacun.</p>
+const offre = (p) => feuille(`${nomDe(p.j)} te lance un défi`, html`<div class="duo">${avDe(p.j)}${svg(balise('distri'))}${avDe(S.moi)}</div>${enonce(p)}<p>Si tu le réussis, vous gagnez ${pluriel(p.pts, 'point')} chacun.</p>
   <div class="paire"><button class="btn clair" ?disabled=${S.occupe} @click=${() => agir(() => maj(p.code, { [`refus/${S.moi}`]: TS, cible: null }))}>Je refuse</button><button class="btn" ?disabled=${S.occupe} @click=${() => agir(async () => { await maj(p.code, { acc: TS }); son.bien(); })}>J’accepte</button></div>`);
 
 const jaugeVote = (v) => html`<div class="jauge"><i style="width:${Math.max(0, (v.fin - S.r.now) / DUREE_VOTE * 100)}%"></i></div><p class="petit">${chrono(v.fin - S.r.now)} restantes, ${v.oui + v.non} vote${v.oui + v.non > 1 ? 's' : ''} sur ${v.q} nécessaire${v.q > 1 ? 's' : ''}</p>`;
 const voter = (p) => { const v = etatVote(p, S.r.now), vote = (x) => agir(async () => { await net.poser(`public/prises/${p.code}/votes/${S.moi}`, { v: x, t: TS }); son.tic(); });
-  return feuille(`${nomDe(p.j)} dit avoir réussi`, html`<div class="duo">${avDe(p.j)}${svg(balise('discret'))}</div><p class="consigne">${p.texte}</p><p>Alors, c’était assez discret ?</p>${jaugeVote(v)}
+  return feuille(`${nomDe(p.j)} dit avoir réussi`, html`<div class="duo">${avDe(p.j)}${svg(balise('discret'))}</div>${enonce(p)}<p>Alors, c’était assez discret ?</p>${jaugeVote(v)}
   <div class="paire"><button class="btn rouge" ?disabled=${S.occupe} @click=${() => vote(false)}>Non, grillé</button><button class="btn vert" ?disabled=${S.occupe} @click=${() => vote(true)}>Oui, bravo</button></div>`, () => { S.ignore.add(cleVote(p)); dessiner(); }); };
 
 const mini = (t, f, c = '') => html`<button class="mini ${c}" ?disabled=${S.occupe} @click=${f}>${t}</button>`;
 const abandon = (p) => mini(S.confirme === p.code ? 'Sûr ?' : 'Abandonner', () => sur(p.code, () => agir(() => maj(p.code, { non: TS }))), 'doux');
+// Un défi ne se valide jamais tout seul : un témoin ou le MJ confirme. Les personnes qui y gagnent sont exclues.
+const jugeable = (p) => (p.type === 'defi' || (p.type === 'distri' && p.acc)) && p.fait && !p.ok && !p.non;
+function demande(p) {
+  const ouvrir = () => { S.choix = { code: p.code, type: 'temoin' }; dessiner(); }, refus = Object.entries(p.refusT ?? {}).sort((a, b) => b[1] - a[1])[0];
+  if (p.fait) return html`<em class="plein">En attente ${p.temoin ? html`de ${nomDe(p.temoin)}` : 'du MJ'}</em>${mini(p.temoin ? 'Changer de témoin' : 'Demander à un joueur', ouvrir, 'doux')}`;
+  return html`${refus ? html`<em class="plein">${nomDe(refus[0])} n’a pas validé. Recommence, ou demande à quelqu’un d’autre.</em>` : nothing}${mini('C’est fait !', () => (pub().etat?.confiance ? agir(() => maj(p.code, { ok: TS })) : ouvrir()))}${abandon(p)}`;
+}
+const choisirTemoin = (p) => {
+  const js = S.r.classement.filter((j) => ![S.moi, p.j, p.cible].includes(j.id) && !p.refusT?.[j.id]), envoyer = (id, nom) => agir(async () => { await maj(p.code, { fait: TS, temoin: id }); S.choix = null; toast(`Demande envoyée ${nom}.`); });
+  return feuille('Qui t’a vu réussir ?', html`${enonce(p)}<p>Ton témoin reçoit la demande et confirme. Les points tombent à ce moment-là.</p><div class="grille">${js.map((j) => html`<button class="tuile" ?disabled=${S.occupe} @click=${() => envoyer(j.id, `à ${j.nom}`)}>${svg(avatar(j.av))}<span>${j.nom}</span></button>`)}</div><button class="btn clair" ?disabled=${S.occupe} @click=${() => envoyer(null, 'au MJ')}>Demander au MJ</button>`, () => { S.choix = null; dessiner(); });
+};
+const temoigner = (p) => { const qui = p.type === 'distri' ? p.cible : p.j;
+  return feuille(`${nomDe(qui)} te prend à témoin`, html`<div class="duo">${avDe(qui)}${svg(balise(p.type))}</div>${enonce(p)}<p>Tu confirmes que c’est réussi ? Ton nom sera affiché avec les points.</p>
+  <div class="paire"><button class="btn rouge" ?disabled=${S.occupe} @click=${() => agir(() => maj(p.code, { fait: null, temoin: null, [`refusT/${S.moi}`]: TS }))}>Non, pas validé</button><button class="btn vert" ?disabled=${S.occupe} @click=${() => agir(async () => { await maj(p.code, { ok: TS }); son.bien(); })}>Oui, je confirme</button></div>`); };
+/** Ce qui attend une réponse de ma part : défi reçu, témoignage, vote. */
+const monOffre = () => S.r.prises.find((p) => p.type === 'distri' && p.cible === S.moi && !p.acc && !p.ok && !p.non);
+const monTemoignage = () => S.r.prises.find((p) => jugeable(p) && p.temoin === S.moi);
+const monVote = () => S.r.prises.find((p) => p.type === 'discret' && p.j !== S.moi && !p.non && !p.ok && !p.votes?.[S.moi] && !S.ignore.has(cleVote(p)) && etatVote(p, S.r.now).etat === 'ouvert');
 function actions(p) {
   if (p.type === 'tir') return mini('Choisir ma cible', () => { S.choix = { code: p.code, type: 'tir' }; dessiner(); });
-  if (p.type === 'defi') return p.fait ? html`<em>En attente du MJ</em>` : html`${mini('C’est fait !', () => agir(() => maj(p.code, { [pub().etat?.confiance ? 'ok' : 'fait']: TS })))}${abandon(p)}`;
+  if (p.type === 'defi') return demande(p);
   if (p.type === 'piege') return html`<strong class="compte">${chrono(etatPiege(p, S.r.now, pub().secrets).fin - S.r.now)}</strong><em>Fais taper ce code à quelqu’un</em>`;
   if (p.type === 'discret') {
     const v = etatVote(p, S.r.now);
     if (v.etat === 'ouvert') return html`<div class="plein">${jaugeVote(v)}</div>`;
     return html`${v.etat === 'nul' ? html`<em class="plein">Pas assez de votes. Tu peux relancer.</em>` : nothing}${mini('Je l’ai fait, votez !', () => agir(() => maj(p.code, { votes: null, vt: TS, base: Object.keys(pub().joueurs).length - 1 })))}${abandon(p)}`;
   }
-  if (p.cible === S.moi) return html`<em>Fais-le devant ${nomDe(p.j)}</em>`;
-  if (p.acc) return html`<em class="plein">${nomDe(p.cible)} a accepté. Verdict ?</em>${mini('Réussi', () => agir(() => maj(p.code, { ok: TS })))}${mini('Raté', () => agir(() => maj(p.code, { non: TS })), 'doux')}`;
+  if (p.cible === S.moi) return demande(p);
+  if (p.acc) return html`<em>${nomDe(p.cible)} a accepté${p.fait ? ' et attend la validation' : ''}</em>`;
   if (p.cible) return html`<em>${nomDe(p.cible)} réfléchit…</em>${mini('Reprendre', () => agir(() => maj(p.code, { cible: null })), 'doux')}`;
   return html`${mini('Choisir à qui le donner', () => { S.choix = { code: p.code, type: 'distri' }; dessiner(); })}`;
 }
@@ -175,9 +195,12 @@ function mesCartes() {
     return p.type !== 'point';
   }).sort((a, b) => (b.type === 'piege') - (a.type === 'piege') || b.t - a.t);
 }
-export const carte = (p, act) => html`<article class="carte"><div class="cote t-${p.type}">${svg(picto(p.type))}</div><div class="fond"><h3>${TYPES[p.type].nom}${p.type === 'piege' ? html` <span class="code">${p.code}</span>` : nothing}</h3>${p.texte ? html`<p>${p.texte}</p>` : nothing}<div class="act">${act}</div></div></article>`;
+export const carte = (p, act) => html`<article class="carte"><div class="cote t-${p.type}">${svg(picto(p.type))}</div><div class="fond">${p.nom ? html`<small class="genre">${TYPES[p.type].nom}</small>` : nothing}<h3>${p.nom || TYPES[p.type].nom}${p.type === 'piege' ? html` <span class="code">${p.code}</span>` : nothing}</h3>${p.texte ? html`<p>${p.texte}</p>` : nothing}<div class="act">${act}</div></div></article>`;
 
-const minuit = () => { const n = new Date(net.now()), m = new Date(n); m.setHours(24, 0, 0, 0); const j31 = n.getMonth() === 11 && n.getDate() === 31, min = Math.ceil((m - n) / 6e4); return j31 ? `Minuit dans ${min >= 60 ? `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}` : `${min} min`}` : n.getMonth() === 0 && n.getDate() === 1 ? 'Bonne année !' : ''; };
+const minuit = () => {
+  const reste = (pub().etat?.fin ?? 0) - net.now();
+  if (reste > 0 && reste < 12 * 36e5) { const m = Math.ceil(reste / 6e4); return reste < 6e5 ? `Fin dans ${chrono(reste)}` : `Fin dans ${m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`}`; }
+  const n = new Date(net.now()), m = new Date(n); m.setHours(24, 0, 0, 0); const j31 = n.getMonth() === 11 && n.getDate() === 31, min = Math.ceil((m - n) / 6e4); return j31 ? `Minuit dans ${min >= 60 ? `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}` : `${min} min`}` : n.getMonth() === 0 && n.getDate() === 1 ? 'Bonne année !' : ''; };
 
 const ongletJouer = () => { const moi = S.r.classement.find((j) => j.id === S.moi), cs = mesCartes(), m = S.r.missions[S.moi], fa = FACULTES[pub().secrets?.[S.moi]?.faculte];
   return html`<header class="bandeau jeu"><button class="moi" aria-label="Comment jouer" @click=${() => { S.regles = true; dessiner(); }}>${svg(avatar(moi.av))}<span><b>${moi.nom}</b><small>${minuit() || 'Comment jouer ?'}</small></span></button><div class="score"><b>${moi.pts < 0 ? '−' : ''}${Math.abs(moi.pts)}</b><small>${moi.rang === 1 ? '1re place' : `${moi.rang}e place`}</small></div></header>
@@ -187,10 +210,10 @@ const ongletJouer = () => { const moi = S.r.classement.find((j) => j.id === S.mo
 
 /* ---------- la montagne ---------- */
 export function montagne(liste, moi) {
-  const H = 92, n = liste.length, x = (i) => 50 + (i % 2 ? 1 : -1) * (i === 0 ? 0 : 22), y = (i) => i * H + 60;
+  const H = 100, n = liste.length, x = (i) => 50 + (i % 2 ? 1 : -1) * (i === 0 ? 0 : 22), y = (i) => i * H + 60;
   const d = liste.map((_, i) => (i ? `C${x(i - 1)} ${y(i - 1) + H * .6} ${x(i)} ${y(i) - H * .6} ${x(i)} ${y(i)}` : `M${x(0)} ${y(0)}`)).join(' ');
   return html`<div class="montagne" style="height:${n * H + 60}px"><svg viewBox="0 0 100 ${n * H + 60}" preserveAspectRatio="none" aria-hidden="true">${unsafeSVG(`<path d="${d} V${n * H + 60}" fill="none" stroke="#0E1B4D" stroke-width="30" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`)}</svg>
-  <ol>${liste.map((j, i) => html`<li class="${j.id === moi ? 'moi' : ''} ${i === 0 ? 'premier' : i % 2 ? 'd' : 'g'}" style="top:${y(i) - 36}px"><span class="pion">${svg(avatar(j.av))}<i>${j.rang}</i></span><span class="nom"><b>${j.nom}</b><small>${j.pts} pt${Math.abs(j.pts) > 1 ? 's' : ''}</small></span></li>`)}</ol></div>`;
+  <ol>${liste.map((j, i) => html`<li class="${j.id === moi ? 'moi' : ''} ${i === 0 ? 'premier' : i % 2 ? 'd' : 'g'}" style="top:${y(i) - 36}px"><span class="pion">${svg(avatar(j.av))}<i>${j.rang}</i></span><span class="nom"><b>${j.nom}</b><small>${j.pts} pt${Math.abs(j.pts) > 1 ? 's' : ''}</small><em>${resume(S.r.stats[j.id])}</em></span></li>`)}</ol></div>`;
 }
 const unsafeSVG = (s) => unsafeHTML(`<svg x="0" y="0" width="100%" height="100%" overflow="visible">${s}</svg>`);
 export const journal = (n = 14) => html`<ul class="journal">${S.r.journal.slice(0, n).map((e) => html`<li>${avDe(e.qui)}<span>${e.texte}<small>${new Date(e.t - net.decalage).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</small></span>${e.d ? html`<b class=${e.d > 0 ? 'plus' : 'moins'}>${points(e.d)}</b>` : nothing}</li>`)}</ul>${S.r.journal.length ? nothing : html`<p class="vide">La neige est encore vierge. Les exploits s’afficheront ici.</p>`}`;
@@ -200,13 +223,15 @@ const regles = () => feuille('Comment jouer', html`<p>Trouve les cartes cachées
 
 /* ---------- fin ---------- */
 export const podium = () => { const c = S.r.classement, t = [c[1], c[0], c[2]], ms = Object.entries(S.r.missions);
-  return html`<main class="fin"><header><h1>${c[0]?.nom} remporte la Piste Noire</h1><div class="podium">${t.map((j, i) => (j ? html`<div class="p${[2, 1, 3][i]}">${svg(avatar(j.av))}<b>${j.nom}</b><span>${j.pts}<small>pt${Math.abs(j.pts) > 1 ? 's' : ''}</small></span></div>` : nothing))}</div></header>
-  <section class="corps"><h2>Classement final</h2><ol class="final">${c.map((j) => html`<li class=${j.id === S.moi ? 'moi' : ''}><i>${j.rang}</i>${svg(avatar(j.av))}<span>${j.nom}</span><b>${j.pts}</b></li>`)}</ol>
+  return html`<main class="fin"><header><h1>${c[0]?.nom} remporte la Piste Noire</h1><div class="podium">${t.map((j, i) => (j ? html`<div class="p${[2, 1, 3][i]}">${svg(avatar(j.av))}<b>${j.nom}</b><em>${S.r.titres[j.id].titre}</em><span>${j.pts}<small>pt${Math.abs(j.pts) > 1 ? 's' : ''}</small></span></div>` : nothing))}</div></header>
+  <section class="corps"><h2>Classement final</h2><ol class="final">${c.map((j) => html`<li class=${j.id === S.moi ? 'moi' : ''}><i>${j.rang}</i>${svg(avatar(j.av))}<span>${j.nom}<small>${S.r.titres[j.id].titre}, ${S.r.titres[j.id].detail}</small></span><b>${j.pts}</b></li>`)}</ol>
   ${ms.length ? html`<h2>Les missions secrètes</h2><ul class="journal">${ms.map(([id, m]) => html`<li>${avDe(id)}<span><b>${nomDe(id)}</b> ${m.texte}</span><b class=${m.etat ? 'plus' : 'zero'}>${m.etat ? `+${PTS_MISSION}` : 'Raté'}</b></li>`)}</ul>` : nothing}</section></main>`; };
 
 /* ---------- boucle ---------- */
 const IC = { jouer: '<path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4z"/>', montagne: '<path d="M2 20 9.500 6l4 7 2.500-3.500L22 20z"/>', mj: '<path d="m12 2 3 6.500 7 .8-5.200 4.800 1.400 7L12 17.600 5.800 21.100l1.400-7L2 9.300l7-.8z"/>' };
-const nav = () => { const b = (k, t, on, f) => html`<button class=${on ? 'on' : ''} aria-current=${on ? 'page' : 'false'} @click=${() => { f(); scrollTo(0, 0); dessiner(); }}>${svg(`<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${IC[k]}</svg>`)}${t}</button>`;
+const nav = () => { const partie = pub().etat?.debut && !S.r.fini;
+  const signal = { jouer: partie && S.mj && S.moi && (monOffre() || monTemoignage() || monVote()), mj: partie && !S.mj && S.r.prises.some((p) => jugeable(p) && !p.temoin) };
+  const b = (k, t, on, f) => html`<button class="${on ? 'on' : ''} ${signal[k] ? 'signal' : ''}" aria-current=${on ? 'page' : 'false'} @click=${() => { f(); scrollTo(0, 0); dessiner(); }}>${svg(`<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${IC[k]}</svg>`)}${t}</button>`;
   return html`<nav class="nav">${b('jouer', 'Jouer', !S.mj && S.onglet === 'jouer', () => { S.mj = false; S.onglet = 'jouer'; })}${pub().etat?.debut ? b('montagne', 'Classement', !S.mj && S.onglet === 'montagne', () => { S.mj = false; S.onglet = 'montagne'; }) : nothing}${S.secret ? b('mj', 'MJ', S.mj, () => { S.mj = true; }) : nothing}</nav>`; };
 
 function page() {
@@ -217,11 +242,10 @@ function page() {
   if (!S.moi) return html`${({ pin: ecranPin, nom: ecranNom, avatar: ecranAvatar, retour: ecranRetour, 'retour-pin': ecranRetourPin }[S.ecran] ?? accueil)()}${S.secret && S.ecran === 'accueil' ? nav() : nothing}`;
   const etat = pub().etat ?? {};
   if (!etat.debut) return S.ecran === 'retouche' ? retouche() : html`${salon()}${S.secret ? nav() : nothing}`;
-  if (etat.fin) return html`${podium()}${S.secret ? nav() : nothing}`;
-  const o = S.r.prises.find((p) => p.type === 'distri' && p.cible === S.moi && !p.acc && !p.ok && !p.non);
-  const v = S.r.prises.find((p) => p.type === 'discret' && p.j !== S.moi && !p.non && !p.votes?.[S.moi] && !S.ignore.has(cleVote(p)) && etatVote(p, S.r.now).etat === 'ouvert');
+  if (S.r.fini) return html`${podium()}${S.secret ? nav() : nothing}`;
+  const o = monOffre(), w = monTemoignage(), v = monVote();
   return html`${net.enLigne ? nothing : html`<p class="hors">Connexion perdue, on réessaie…</p>`}${S.onglet === 'jouer' ? ongletJouer() : ongletMontagne()}${nav()}
-    ${S.revele ? revelation() : S.choix ? choisir() : o ? offre(o) : v ? voter(v) : S.regles ? regles() : nothing}`;
+    ${S.revele ? revelation() : S.choix ? choisir() : o ? offre(o) : w ? temoigner(w) : v ? voter(v) : S.regles ? regles() : nothing}`;
 }
 
 // sans l'heure : la base l'ajuste parfois juste après l'écriture
@@ -230,13 +254,16 @@ const cleVote = (p) => p.code + Math.round(p.vt / 1e4);
 /** Prévient le joueur de ce qui le concerne, même quand ça vient du temps qui passe (piège, vote). */
 function prevenir() {
   const etat = pub().etat ?? {};
-  if (!S.vus) { S.vus = new Set(S.r.journal.map(cleNote)); S.avant = { debut: etat.debut, fin: etat.fin }; }
-  if (!S.avant.debut && etat.debut) { son.bien(); confettis(); if (!S.mj) toast('Les pistes sont ouvertes !', 'bien'); }
-  if (!S.avant.fin && etat.fin) { son.bien(); confettis(200); S.revele = S.choix = null; }
-  S.avant = { debut: etat.debut, fin: etat.fin };
+  if (S.vus && !etat.debut) { S.vus = new Set(); S.portes = []; S.demandes = []; } // après une remise à zéro, les mêmes cartes redonnent leurs messages
+  if (!S.vus) { S.vus = new Set(S.r.journal.map(cleNote)); S.avant = { debut: etat.debut, fin: S.r.fini, reste: Infinity }; }
+  if (!S.avant.debut && etat.debut) { S.onglet = 'jouer'; son.bien(); confettis(); if (!S.mj) toast('Les pistes sont ouvertes !', 'bien'); }
+  if (!S.avant.fin && S.r.fini) { son.bien(); confettis(200); S.revele = S.choix = null; }
+  const reste = etat.debut && etat.fin ? etat.fin - S.r.now : Infinity;
+  if (S.avant.reste > 6e5 && S.avant.reste !== Infinity && reste <= 6e5 && !S.r.fini) { toast('Plus que 10 minutes de jeu !'); son.alerte(); }
+  S.avant = { debut: etat.debut, fin: S.r.fini, reste };
   for (const e of [...S.r.journal].reverse()) {
     const k = cleNote(e); if (S.vus.has(k)) continue; S.vus.add(k);
-    if (!S.moi || S.mj || etat.fin) continue;
+    if (!S.moi || S.mj || S.r.fini) continue;
     if (e.genre === 'point' && e.qui === S.moi) continue;
     if (e.qui === S.moi || e.avec === S.moi) { toast(`${e.texte}${e.d ? ` (${points(e.d)})` : ''}`, e.qui === S.moi && e.d ? (e.d > 0 ? 'bien' : 'mal') : ''); if (e.qui === S.moi) e.d > 0 ? son.bien() : e.d < 0 && son.mal(); }
   }
@@ -244,11 +271,15 @@ function prevenir() {
   const portes = new Map(S.r.prises.filter((p) => p.type === 'piege').map((p) => [p.code, etatPiege(p, S.r.now, pub().secrets)?.porteur]));
   for (const c of S.portes ?? []) if (portes.get(c) && portes.get(c) !== S.moi) { toast(`Piège refilé à ${nomDe(portes.get(c))} !`, 'bien'); son.bien(); if (S.revele?.code === c) S.revele = null; }
   S.portes = [...portes].filter(([, j]) => j === S.moi).map(([c]) => c);
-  const alertes = S.r.prises.filter((p) => p.type === 'discret' && p.vt && p.j !== S.moi && etatVote(p, S.r.now).etat === 'ouvert').map(cleVote).concat(S.r.prises.filter((p) => p.type === 'distri' && p.cible === S.moi && !p.acc).map((p) => p.code + p.cible));
+  const alertes = S.r.prises.filter((p) => p.type === 'discret' && p.vt && p.j !== S.moi && etatVote(p, S.r.now).etat === 'ouvert').map(cleVote).concat(S.r.prises.filter((p) => p.type === 'distri' && p.cible === S.moi && !p.acc).map((p) => p.code + p.cible), S.r.prises.filter((p) => jugeable(p) && p.temoin === S.moi).map((p) => p.code + 'temoin'));
+  // ma demande de validation vient d'être refusée par le témoin
+  const mien = (p) => (p.type === 'distri' ? p.cible : p.j) === S.moi;
+  for (const c of S.demandes ?? []) { const p = pub().prises?.[c]; if (p && !p.fait && !p.ok && !p.non && !S.mj) { toast('Ton défi n’a pas été validé.', 'mal'); son.mal(); } }
+  S.demandes = S.r.prises.filter((p) => jugeable(p) && mien(p)).map((p) => p.code);
   if (S.alertes && alertes.some((a) => !S.alertes.includes(a)) && S.moi) son.alerte();
   S.alertes = alertes;
   // arrivé après le lancement : on tire sa mission à ce moment-là
-  if (S.moi && etat.debut && !etat.fin && !pub().secrets?.[S.moi] && !S.tire) {
+  if (S.moi && etat.debut && !S.r.fini && !pub().secrets?.[S.moi] && !S.tire) {
     const autres = Object.keys(pub().joueurs ?? {}).filter((i) => i !== S.moi), un = (t) => t[Math.floor(Math.random() * t.length)];
     if (autres.length && pub().joueurs[S.moi]) { S.tire = true; net.prendre(`public/secrets/${S.moi}`, { cible: un(autres), mission: un(Object.keys(MISSIONS)), faculte: un(Object.keys(FACULTES)) }).catch(() => {}).finally(() => { S.tire = false; }); }
   }
