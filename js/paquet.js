@@ -7,6 +7,24 @@ export const TYPES = {
   discret: { nom: 'Défi secret',   pts: 3, aide: 'Si quelqu’un te grille dans l’appli, il est perdu. Il est mis de côté : tu peux jouer d’autres cartes en attendant. À la fin, les autres votent pendant 2 minutes. Abandonner coûte 4 points.' },
   piege:   { nom: 'Piège',         pts: 1, aide: 'Fais taper le code à quelqu’un d’autre en 2 minutes, sinon tu perds 1 point.' },
 };
+// Les règles, telles qu'on les lit dans l'appli et sur la feuille A4 à afficher. Sans dévoiler les défis.
+export const REGLES = {
+  but: 'Trouve les cartes cachées dans le chalet et tape leur code dans l’appli. Le plus de points à la fin gagne.',
+  cartes: [
+    ['point', '+1', 'Le point tombe tout de suite. Chaque carte ne sert qu’une fois.'],
+    ['defi', '+2', 'Fais-le devant un témoin, qui valide dans l’appli. Le MJ peut valider aussi. Finis-le avant de taper un autre code.'],
+    ['discret', '+3', 'Ne dis à personne que c’est un défi avant de l’avoir fini. Il ne bloque pas les autres cartes. À la fin, les autres votent.'],
+    ['distri', '+1', 'Choisis qui doit faire ce défi. La carte dit qui gagne le point.'],
+    ['tir', '−1', 'Choisis quelqu’un : cette personne perd 1 point.'],
+    ['piege', '−1', 'Tu as 2 minutes pour faire taper ce code à quelqu’un d’autre. Sinon, le point perdu est pour toi.'],
+  ],
+  savoir: [
+    ['−4', 'Refuser ou abandonner un défi', 'Le rater ne coûte rien.'],
+    ['+1', 'Griller un défi secret', 'Touche « Je t’ai grillé ! » et désigne la personne. Si tu te trompes, tu perds 2 points.'],
+    ['+2', 'Gagner un duel', 'Les points vont à qui gagne, même si l’autre a trouvé la carte.'],
+    ['+3', 'Réussir ta mission secrète', 'Tu la reçois au départ, avec un atout. Elle compte à la fin.'],
+  ],
+};
 const c = (type, texte = '', nom = '', duree) => ({ type, nom, texte, pts: TYPES[type].pts, ...(duree ? { duree } : {}) }); // durée en minutes
 export const PAQUET = [
   ...Array.from({ length: 12 }, () => c('point')),

@@ -2,8 +2,8 @@
 import { html, nothing } from '../vendor/lit-html.js';
 import { S, net, pub, nomDe, avDe, svg, agir, sur, dessiner, carte, chrono, feuille, journal, podium, pluriel } from './appli.js';
 import { etatVote, etatPiege, etatChrono, HASARD, MISSIONS, FACULTES } from './logique.js';
-import { TYPES, tirerSecrets, nouveauCode, nouvelleCle } from './paquet.js';
-import { avatar, avatarHasard, picto, affiche } from './dessins.js';
+import { TYPES, REGLES, tirerSecrets, nouveauCode, nouvelleCle } from './paquet.js';
+import { avatar, avatarHasard, picto, balise, affiche } from './dessins.js';
 import { TS } from './reseau.js';
 import { toast } from './effets.js';
 import { renderSVG } from '../vendor/uqr.js';
@@ -48,7 +48,7 @@ const fictifs = () => agir(async () => {
 });
 const bonus = (j, d) => agir(() => net.poser(`public/bonus/${nouvelleCle(10)}`, { j, d, t: TS }));
 
-const verdict = (p) => html`${b('Validé', () => agir(() => maj(p.code, { ok: TS, temoin: null })))}${b('Raté', () => agir(() => maj(p.code, { non: TS })), 'doux')}`;
+const verdict = (p) => p.duel && p.vise ? [p.j, p.vise].map((id) => b(`${nomDe(id)} a gagné`, () => agir(() => maj(p.code, { ok: TS, temoin: null, gagnant: id })))) : html`${b('Validé', () => agir(() => maj(p.code, { ok: TS, temoin: null })))}${b('Raté', () => agir(() => maj(p.code, { non: TS })), 'doux')}`;
 function direct() {
   const e = pub().etat ?? {}, js = Object.entries(pub().joueurs ?? {});
   if (!e.debut) return html`<div class="depart"><div class="qr">${svg(QR())}</div><div><h2>${js.length ? `${pluriel(js.length, 'inscrit')}` : 'Personne pour l’instant'}</h2><p>Fais scanner ce code pour créer les profils. Tant que tu n’as pas lancé, chacun ne voit que les noms des autres.</p>
@@ -89,16 +89,20 @@ function editeur() {
   return feuille(`Carte ${c.code}`, html`<div class="form"><label>Type<select id="ed-type" @change=${ch('type')} ?disabled=${!!p}>${Object.entries(TYPES).map(([k, t]) => html`<option value=${k} ?selected=${k === c.type}>${t.nom}</option>`)}</select></label>
     ${texte ? html`<label>Nom du défi<input id="ed-nom" maxlength="32" .value=${c.nom ?? ''} @input=${ch('nom')}></label><label>Consigne<textarea id="ed-texte" rows="4" maxlength="200" .value=${c.texte ?? ''} @input=${ch('texte')}></textarea></label><p class="petit">Écris {hasard} là où tu veux le nom d’un joueur tiré au sort.</p><label>Durée à tenir<select id="ed-duree" @change=${ch('duree')}>${[0, 1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120].map((n) => html`<option value=${n} ?selected=${n === (c.duree ?? 0)}>${n ? `${n} min` : 'Sans chrono'}</option>`)}</select></label>` : nothing}
     ${c.type === 'distri' ? html`<label>Qui gagne les points<select id="ed-seul" @change=${(e) => { M.edite = { ...M.edite, seul: e.target.value === '1' }; dessiner(); }}><option value="0" ?selected=${!c.seul}>Les deux</option><option value="1" ?selected=${!!c.seul}>Seulement la personne qui donne</option></select></label>` : nothing}
+    ${c.type === 'defi' ? html`<label>Sorte de défi<select id="ed-duel" @change=${(e) => { M.edite = { ...M.edite, duel: e.target.value === '1' }; dessiner(); }}><option value="0" ?selected=${!c.duel}>À réussir</option><option value="1" ?selected=${!!c.duel}>Duel contre {hasard} : les points vont à qui gagne</option></select></label>` : nothing}
     ${c.type === 'defi' && c.choix ? html`<p>Au choix : ${c.choix.map((o) => `${o.nom} (${pluriel(o.pts, 'point')})`).join(' ou ')}.</p>` : html`<label>Points<select id="ed-pts" @change=${ch('pts')}>${[1, 2, 3, 4, 5].map((n) => html`<option value=${n} ?selected=${n === c.pts}>${n}</option>`)}</select></label>`}</div>
-    <button class="btn" ?disabled=${S.occupe || (texte && !c.texte?.trim())} @click=${async () => { const v = { type: c.type, nom: texte ? (c.nom ?? '').trim() : '', texte: texte ? c.texte.trim() : '', pts: c.pts, ...(c.type === 'distri' && c.seul ? { seul: true } : {}), ...(c.type === 'defi' && c.choix ? { choix: c.choix } : {}), ...(texte && c.duree ? { duree: c.duree } : {}) }; await ecrireCarte(c.code, v); if (p) await net.patch({ [`prises/${c.code}/texte`]: v.texte.replace(HASARD, p.vise ? nomDe(p.vise) : 'quelqu’un'), [`prises/${c.code}/duree`]: v.duree ?? null, [`prises/${c.code}/nom`]: v.nom, ...(v.choix ? {} : { [`prises/${c.code}/pts`]: v.pts }) }).catch(() => {}); }}>Enregistrer</button>
+    <button class="btn" ?disabled=${S.occupe || (texte && !c.texte?.trim())} @click=${async () => { const v = { type: c.type, nom: texte ? (c.nom ?? '').trim() : '', texte: texte ? c.texte.trim() : '', pts: c.pts, ...(c.type === 'distri' && c.seul ? { seul: true } : {}), ...(c.type === 'defi' && c.duel ? { duel: true } : {}), ...(c.type === 'defi' && c.choix ? { choix: c.choix } : {}), ...(texte && c.duree ? { duree: c.duree } : {}) }; await ecrireCarte(c.code, v); if (p) await net.patch({ [`prises/${c.code}/texte`]: v.texte.replace(HASARD, p.vise ? nomDe(p.vise) : 'quelqu’un'), [`prises/${c.code}/duree`]: v.duree ?? null, [`prises/${c.code}/nom`]: v.nom, ...(v.choix ? {} : { [`prises/${c.code}/pts`]: v.pts }) }).catch(() => {}); }}>Enregistrer</button>
     <div class="act centre">${p ? deux('raz', 'Remettre en jeu', () => agir(async () => { await net.poser(`public/prises/${c.code}`, null); M.edite = null; toast('Carte remise en jeu, scores corrigés.'); })) : nothing}${c.neuf || p ? nothing : deux('jeter', 'Supprimer', () => ecrireCarte(c.code, null))}</div>`, () => { M.edite = null; dessiner(); });
 }
 
 const ticket = (code) => html`<div class="ticket"><div class="souche">${svg('<svg viewBox="0 0 40 40"><path d="M2 34 15 9l7 12 4-6 12 19z" fill="#fff"/></svg>')}</div><div><small>Piste Noire</small><b>${code}</b><small>À taper dans l’appli</small></div></div>`;
+const feuilleRegles = () => html`<div class="a4 regles-a4"><header><h1>Les règles</h1><p>${REGLES.but}</p></header>
+  <ul>${REGLES.cartes.map(([k, n, t]) => html`<li class="t-${k}">${svg(picto(k))}<div><h2>${TYPES[k].nom}</h2><p>${t}</p></div><strong>${n}</strong></li>`)}</ul>
+  <footer>${REGLES.savoir.map(([n, q, t]) => html`<div><strong>${n}</strong><p><b>${q}</b>${t}</p></div>`)}</footer></div>`;
 function impression() {
   const codes = Object.keys(M.cartes).sort(), pages = []; for (let i = 0; i < codes.length; i += 32) pages.push(codes.slice(i, i + 32));
-  return html`<div class="noprint"><p>${pages.length > 1 ? `${pages.length} feuilles` : 'Une feuille'} A4 de cartes à découper, plus une affiche avec le QR code. Toutes les cartes se ressemblent, pour garder la surprise.</p><div class="act">${b('Imprimer les cartes', () => imprimer('cartes'))}${b('Imprimer l’affiche', () => imprimer('affiche-a4'))}</div></div>
-  <div class="feuilles">${pages.map((p) => html`<div class="a4 cartes">${p.map(ticket)}</div>`)}<div class="a4 affiche-a4">${svg(affiche())}<h1>Piste<br>Noire</h1><div class="scan"><div class="qr">${svg(QR())}</div><p><b>Scanne, crée ton profil, et ouvre l’œil.</b>Des codes sont cachés dans tout le chalet.</p></div></div></div>`;
+  return html`<div class="noprint"><p>${pages.length > 1 ? `${pages.length} feuilles` : 'Une feuille'} A4 de cartes à découper, plus une affiche avec le QR code et une page de règles. Toutes les cartes se ressemblent, pour garder la surprise.</p><div class="act">${b('Imprimer les cartes', () => imprimer('cartes'))}${b('Imprimer l’affiche', () => imprimer('affiche-a4'))}${b('Imprimer les règles', () => imprimer('regles-a4'))}</div></div>
+  <div class="feuilles"><div class="a4 affiche-a4">${svg(affiche())}<h1>Piste<br>Noire</h1><div class="scan"><div class="qr">${svg(QR())}</div><p><b>Scanne, crée ton profil, et ouvre l’œil.</b>Des codes sont cachés dans tout le chalet.</p></div></div>${feuilleRegles()}${pages.map((p) => html`<div class="a4 cartes">${p.map(ticket)}</div>`)}</div>`;
 }
 function imprimer(q) { document.body.dataset.impression = q; setTimeout(() => print(), 50); }
 

@@ -102,6 +102,11 @@ export function calculer(pub, maintenant) {
       const d = secrets[p.j]?.faculte === 'veinard' && !chance[p.j] ? n + 1 : n;
       chance[p.j] = 1; plus(p.j, d);
       note(p.code, p.t, 'point', p.j, `${nom(p.j)} trouve un point gratuit`, d);
+    } else if (p.type === 'defi' && p.duel && p.vise && p.ok) {
+      // duel : les points vont à qui gagne, et perdre ne coûte rien
+      const g = p.gagnant ?? p.j, x = g === p.j ? p.vise : p.j; plus(g, n);
+      if (p.j in r.scores) (g === p.j ? r.reussis : r.rates)[p.j]++;
+      note(p.code, p.ok, 'defi', g, `${nom(g)} gagne son duel contre ${nom(x)}`, n, x);
     } else if (p.type === 'defi') {
       if (p.ok) { plus(p.j, n); if (p.j in r.reussis) r.reussis[p.j]++; note(p.code, p.ok, 'defi', p.j, `${nom(p.j)} réussit un défi${par(p)}`, n); }
       if (p.non) { if (p.j in r.rates) r.rates[p.j]++; note(p.code, p.non, 'defi', p.j, `${nom(p.j)} ${rate} un défi`, cout); }

@@ -2,7 +2,7 @@ import { html, render, nothing } from '../vendor/lit-html.js';
 import { unsafeHTML } from '../vendor/directives/unsafe-html.js';
 import { Reseau, TS, empreinte } from './reseau.js';
 import { calculer, etatVote, etatPiege, MISSIONS, FACULTES, PTS_MISSION, PTS_REFUS, PTS_GRILLE, PTS_ERREUR, DUREE_VOTE, HASARD, bloque, secretEnCours, etatChrono, parleDe, resume } from './logique.js';
-import { TYPES, nouvelleCle, paquetInitial } from './paquet.js';
+import { TYPES, REGLES, nouvelleCle, paquetInitial } from './paquet.js';
 import { avatar, avatarHasard, affiche, balise, picto, PIECES, PIECES_NOMS, FONDS } from './dessins.js';
 import { son, toast, confettis } from './effets.js';
 import { vueMJ } from './mj.js';
@@ -106,7 +106,7 @@ async function jouerCode(e) {
       if (parleDe(carte.texte, nomDe(S.moi))) return rater('Cette carte n’est pas pour toi. Remets-la où tu l’as trouvée.');
       const autres = Object.keys(pub().joueurs).filter((i) => i !== S.moi), sort = carte.texte?.match(HASARD) && autres.length ? autres[Math.floor(Math.random() * autres.length)] : null;
       if (carte.texte) carte.texte = carte.texte.replace(HASARD, sort ? nomDe(sort) : 'quelqu’un');
-      const base = { ...(carte.seul ? { seul: true } : {}), ...(carte.choix ? { choix: carte.choix } : {}), ...(sort ? { vise: sort } : {}), ...(carte.duree ? { duree: carte.duree } : {}), type: carte.type, pts: carte.pts ?? 1, j: S.moi, t: TS, ...(carte.texte ? { texte: carte.texte } : {}), ...(carte.nom ? { nom: carte.nom } : {}), ...(carte.type === 'piege' ? { passes: { 0: { j: S.moi, t: TS } } } : {}) };
+      const base = { ...(carte.duel ? { duel: true } : {}), ...(carte.seul ? { seul: true } : {}), ...(carte.choix ? { choix: carte.choix } : {}), ...(sort ? { vise: sort } : {}), ...(carte.duree ? { duree: carte.duree } : {}), type: carte.type, pts: carte.pts ?? 1, j: S.moi, t: TS, ...(carte.texte ? { texte: carte.texte } : {}), ...(carte.nom ? { nom: carte.nom } : {}), ...(carte.type === 'piege' ? { passes: { 0: { j: S.moi, t: TS } } } : {}) };
       const r = await net.prendre('public/prises/' + code, base);
       if (!r.pris) return reveler(code, r.v);
       p = r.v;
@@ -137,7 +137,7 @@ function revelation() {
   return html`<div class="revele t-${p.type}" role="dialog" aria-modal="true" aria-label=${T.nom}><div class="dedans">${svg(balise(p.type))}${p.nom ? html`<p class="genre">${T.nom}, ${p.choix ? `${p.choix.map((o) => o.pts).join(' ou ')} points` : pluriel(p.pts, 'point')}</p>` : nothing}<h1>${p.nom || T.nom}</h1>
     ${p.type === 'point' ? html`<p class="gros">${points(veinard?.d ?? p.pts)}</p>` : nothing}
     ${p.type === 'piege' ? html`${p.refile ? html`<p class="consigne">${nomDe(p.refile)} vient de te piéger.</p>` : nothing}<p class="code-geant">${p.code}</p>` : nothing}
-    ${p.vise ? html`<div class="sort">${avDe(p.vise)}<b>Le sort a choisi ${nomDe(p.vise)}</b></div>` : nothing}${p.texte ? html`<p class="consigne">${p.texte}</p>` : nothing}${p.type === 'discret' ? html`<p class="chut">${CHUT}</p>` : nothing}${p.duree ? html`<p><b>Durée : ${duree(p.duree)}.</b> Lance le chrono quand tu commences.</p>` : nothing}<p>${p.seul ? T.aide.replace('vous gagnez 1 point chacun', `tu gagnes ${pluriel(p.pts, 'point')}`) : T.aide}</p></div><button class="btn clair" @click=${b[1]}>${b[0]}</button></div>`;
+    ${p.vise ? html`<div class="sort">${avDe(p.vise)}<b>Le sort a choisi ${nomDe(p.vise)}</b></div>` : nothing}${p.texte ? html`<p class="consigne">${p.texte}</p>` : nothing}${p.type === 'discret' ? html`<p class="chut">${CHUT}</p>` : nothing}${p.duree ? html`<p><b>Durée : ${duree(p.duree)}.</b> Lance le chrono quand tu commences.</p>` : nothing}<p>${p.duel && p.vise ? `Si tu gagnes, les ${p.pts} points sont pour toi. Si tu perds, ils vont à ${nomDe(p.vise)}. Finis-le avant de taper un autre code. Abandonner coûte ${PTS_REFUS} points.` : p.seul ? T.aide.replace('vous gagnez 1 point chacun', `tu gagnes ${pluriel(p.pts, 'point')}`) : T.aide}</p></div><button class="btn clair" @click=${b[1]}>${b[0]}</button></div>`;
 }
 
 const choisir = () => {
@@ -181,6 +181,13 @@ const abandon = (p) => mini(S.confirme === p.code ? `Confirmer : −${PTS_REFUS}
 // Un défi ne se valide jamais tout seul : un témoin ou le MJ confirme. Les personnes qui y gagnent sont exclues.
 const jugeable = (p) => (p.type === 'defi' || (p.type === 'distri' && p.acc)) && p.fait && !p.ok && !p.non;
 function demande(p) {
+  if (p.duel && p.vise && !p.fait) {
+    const conteste = !!p.refusT?.[p.vise], fini = (gagnant) => agir(() => maj(p.code, { ok: TS, gagnant }));
+    return html`<em class="plein">${conteste ? `${nomDe(p.vise)} dit le contraire. Rejouez, ou laisse le MJ trancher.` : `Contre ${nomDe(p.vise)}. Qui a gagné ?`}</em>
+      ${mini(conteste ? 'J’ai gagné, demander au MJ' : 'J’ai gagné', () => (pub().etat?.confiance ? fini(S.moi) : agir(async () => { await maj(p.code, { fait: TS, temoin: conteste ? null : p.vise }); toast(conteste ? 'Demande envoyée au MJ.' : `${nomDe(p.vise)} doit confirmer.`); })))}
+      ${mini(S.confirme === 'duel' + p.code ? 'Confirmer ?' : 'J’ai perdu', () => sur('duel' + p.code, () => fini(p.vise)), 'doux')}${abandon(p)}`;
+  }
+  if (p.duel && p.vise) return html`<em class="plein">En attente ${p.temoin ? html`de ${nomDe(p.temoin)}` : 'du MJ'}</em>${p.temoin ? mini('Demander au MJ', () => agir(() => maj(p.code, { temoin: null })), 'doux') : nothing}`;
   if (p.choix && !p.option) return html`<em class="plein">À toi de choisir</em>${p.choix.map((o) => mini(`${o.nom} (+${o.pts})`, () => agir(() => maj(p.code, { option: o.nom, pts: o.pts }))))}${abandon(p)}`;
   const ouvrir = () => { S.choix = { code: p.code, type: 'temoin' }; dessiner(); }, refus = Object.entries(p.refusT ?? {}).sort((a, b) => b[1] - a[1])[0];
   const m = minuteur(p); if (m) return m;
@@ -192,6 +199,8 @@ const choisirTemoin = (p) => {
   return feuille('Qui t’a vu réussir ?', html`${enonce(p)}<p>Ton témoin reçoit la demande et confirme. Les points tombent à ce moment-là.</p><div class="grille">${js.map((j) => html`<button class="tuile" ?disabled=${S.occupe} @click=${() => envoyer(j.id, `à ${j.nom}`)}>${svg(avatar(j.av))}<span>${j.nom}</span></button>`)}</div><button class="btn clair" ?disabled=${S.occupe} @click=${() => envoyer(null, 'au MJ')}>Demander au MJ</button>`, () => { S.choix = null; dessiner(); });
 };
 const temoigner = (p) => { const qui = p.type === 'distri' ? p.cible : p.j;
+  if (p.duel) return feuille(`${nomDe(qui)} dit t’avoir battu`, html`<div class="duo">${avDe(qui)}${svg(balise(p.type))}${avDe(S.moi)}</div>${enonce(p)}<p>Les ${p.pts} points vont à qui a gagné.</p>
+  <div class="paire"><button class="btn clair" ?disabled=${S.occupe} @click=${() => agir(() => maj(p.code, { fait: null, temoin: null, [`refusT/${S.moi}`]: TS }))}>Non, c’est faux</button><button class="btn vert" ?disabled=${S.occupe} @click=${() => agir(() => maj(p.code, { ok: TS, gagnant: p.j }))}>Oui, bien joué</button></div>`);
   return feuille(`${nomDe(qui)} te prend à témoin`, html`<div class="duo">${avDe(qui)}${svg(balise(p.type))}</div>${enonce(p)}<p>Tu confirmes que c’est réussi ? Ton nom sera affiché avec les points.</p>
   <div class="paire"><button class="btn rouge" ?disabled=${S.occupe} @click=${() => agir(() => maj(p.code, { fait: null, temoin: null, [`refusT/${S.moi}`]: TS }))}>Non, pas validé</button><button class="btn vert" ?disabled=${S.occupe} @click=${() => agir(async () => { await maj(p.code, { ok: TS }); son.bien(); })}>Oui, je confirme</button></div>`); };
 /** Ce qui attend une réponse de ma part : défi reçu, témoignage, vote. */
@@ -249,7 +258,8 @@ const unsafeSVG = (s) => unsafeHTML(`<svg x="0" y="0" width="100%" height="100%"
 export const journal = (n = 14) => html`<ul class="journal">${S.r.journal.slice(0, n).map((e) => html`<li>${avDe(e.qui)}<span>${e.texte}<small>${new Date(e.t - net.decalage).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</small></span>${e.d ? html`<b class=${e.d > 0 ? 'plus' : 'moins'}>${points(e.d)}</b>` : nothing}</li>`)}</ul>${S.r.journal.length ? nothing : html`<p class="vide">La neige est encore vierge. Les exploits s’afficheront ici.</p>`}`;
 const ongletMontagne = () => html`<header class="sommet"><h1>Le classement</h1><svg viewBox="0 0 400 90" preserveAspectRatio="none" aria-hidden="true"><path d="M0 90 70 48l44 22L200 6l78 58 46-22 76 48z" fill="#fff"/><path d="M200 6l78 58-34-6-18 14-14-20z" fill="#BFD5FF"/></svg></header>${montagne(S.r.classement, S.moi)}<section class="corps"><h2>Ce qui vient de se passer</h2>${journal()}</section>`;
 
-const regles = () => feuille('Comment jouer', html`<p>Trouve les cartes cachées dans le chalet, tape leur code, et suis ce qu’elles disent. Le plus de points à la fin gagne.</p><ul class="regles">${Object.entries(TYPES).map(([k, t]) => html`<li>${svg(balise(k))}<span><b>${t.nom}</b>${t.aide}</span></li>`)}</ul><button class="lien" @click=${() => { LS.ecrire('moi:' + S.cle, null); S.moi = null; S.regles = false; S.ecran = 'accueil'; dessiner(); }}>Changer de profil</button>`, () => { S.regles = false; dessiner(); });
+const regles = () => feuille('Comment jouer', html`<p>${REGLES.but}</p><ul class="regles">${REGLES.cartes.map(([k, n, t]) => html`<li>${svg(balise(k))}<span><b>${TYPES[k].nom} <i>${n}</i></b>${t}</span></li>`)}</ul>
+  <h3>À savoir</h3><ul class="regles">${REGLES.savoir.map(([n, q, t]) => html`<li><strong class="val">${n}</strong><span><b>${q}</b>${t}</span></li>`)}</ul><button class="lien" @click=${() => { LS.ecrire('moi:' + S.cle, null); S.moi = null; S.regles = false; S.ecran = 'accueil'; dessiner(); }}>Changer de profil</button>`, () => { S.regles = false; dessiner(); });
 
 /* ---------- fin ---------- */
 export const podium = () => { const c = S.r.classement, t = [c[1], c[0], c[2]], ms = Object.entries(S.r.missions);
