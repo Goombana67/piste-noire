@@ -21,7 +21,7 @@ svg{display:block}.av{width:100%;height:auto;flex:none}.av.rond{border-radius:50
 /* arrivée */
 #appli>.accueil{max-width:none}.accueil{position:relative;height:100dvh;min-height:560px;overflow:hidden;background:#fff;color:var(--nuit)}
 .affiche{position:absolute;inset:0;width:100%;height:100%}
-.accueil .affiche{height:calc(100% - 150px)}.accueil .btn.clair{background:var(--ombre)}.accueil .titre{position:absolute;top:max(5vh,env(safe-area-inset-top));left:24px;right:24px}.accueil h1{font-size:clamp(56px,17vw,92px);line-height:.92;color:#fff}.accueil .titre p{font-weight:800;font-size:18px;margin-top:12px}
+.accueil .affiche{height:calc(100% - 150px)}.accueil .btn.clair{background:var(--ombre)}.accueil .titre{position:absolute;top:max(5vh,env(safe-area-inset-top));left:24px;right:24px}.accueil h1{font-size:clamp(56px,min(17vw,9.5dvh),92px);line-height:.92;color:#fff}.accueil .titre p{font-weight:800;font-size:18px;margin-top:12px}
 .accueil .bas{position:absolute;left:0;right:0;bottom:0;max-width:460px;margin:auto;padding:0 24px max(30px,env(safe-area-inset-bottom));display:grid;gap:16px}
 .accueil:has(+.nav) .bas{bottom:76px}.info{background:#fff;padding:18px;border-radius:18px;font-weight:700;text-align:center}
 .etape{min-height:100dvh;padding:max(16px,env(safe-area-inset-top)) 24px 32px;position:relative}.etape>p{margin:10px 0 24px;color:var(--gris)}.etape>h1{margin-top:22px}
@@ -37,6 +37,8 @@ svg{display:block}.av{width:100%;height:auto;flex:none}.av.rond{border-radius:50
 .fonds{display:flex;justify-content:space-between;padding:6px 2px 10px}.fonds button{width:34px;height:34px;border-radius:50%;position:relative}.fonds button::after{content:"";position:absolute;inset:-5px}.fonds .on{box-shadow:0 0 0 3px #fff,0 0 0 6px var(--nuit)}
 .grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:18px 12px;margin-top:18px}.tuile{text-align:center;font-weight:800;line-height:1.25;overflow-wrap:anywhere}.tuile .av{max-width:96px;margin:0 auto 7px}.tuile small{display:block;font-size:13px;color:var(--gris)}button.tuile:active .av{transform:scale(.93)}
 .grand-av{width:128px;margin:0 auto 14px}.grand-av .av{box-shadow:0 0 0 6px #fff}.etape .grand-av{margin-top:24px}
+
+@media(min-aspect-ratio:7/10){#appli>.accueil{max-width:max(390px,58dvh)}body:has(.accueil){background:var(--bleu)}}
 
 /* bandeau et saisie */
 .bandeau{background:var(--bleu);color:#fff;box-shadow:0 0 0 100vmax var(--bleu);clip-path:inset(0 -100vmax)}
