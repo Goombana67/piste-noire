@@ -1,0 +1,8 @@
+{
+  "hosting": {
+    "site": "piste-noire",
+    "public": ".",
+    "ignore": ["firebase.json", "database.rules.json", "README.md", "tests/**", "**/.*"],
+    "headers": [{ "source": "**", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }]
+  }
+}
