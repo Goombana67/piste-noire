@@ -128,6 +128,7 @@ function reveler(code, p) {
 const enonce = (p) => html`<div>${p.nom ? html`<p class="intitule">${p.nom}</p>` : nothing}<p class="consigne">${p.texte}</p></div>`;
 const maj = (code, v) => net.patch(Object.fromEntries(Object.entries(v).map(([k, x]) => [`prises/${code}/${k}`, x])));
 
+const CHUT = 'Ne dis à personne que c’est un défi avant de l’avoir fini.';
 const duree = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60}` : ''}`);
 function revelation() {
   const p = S.revele, T = TYPES[p.type], veinard = p.type === 'point' && S.r.journal.find((x) => x.id === p.code);
@@ -136,7 +137,7 @@ function revelation() {
   return html`<div class="revele t-${p.type}" role="dialog" aria-modal="true" aria-label=${T.nom}><div class="dedans">${svg(balise(p.type))}${p.nom ? html`<p class="genre">${T.nom}, ${pluriel(p.pts, 'point')}</p>` : nothing}<h1>${p.nom || T.nom}</h1>
     ${p.type === 'point' ? html`<p class="gros">${points(veinard?.d ?? p.pts)}</p>` : nothing}
     ${p.type === 'piege' ? html`${p.refile ? html`<p class="consigne">${nomDe(p.refile)} vient de te piéger.</p>` : nothing}<p class="code-geant">${p.code}</p>` : nothing}
-    ${p.vise ? html`<div class="sort">${avDe(p.vise)}<b>Le sort a choisi ${nomDe(p.vise)}</b></div>` : nothing}${p.texte ? html`<p class="consigne">${p.texte}</p>` : nothing}${p.duree ? html`<p><b>Durée : ${duree(p.duree)}.</b> Lance le chrono quand tu commences.</p>` : nothing}<p>${T.aide}</p></div><button class="btn clair" @click=${b[1]}>${b[0]}</button></div>`;
+    ${p.vise ? html`<div class="sort">${avDe(p.vise)}<b>Le sort a choisi ${nomDe(p.vise)}</b></div>` : nothing}${p.texte ? html`<p class="consigne">${p.texte}</p>` : nothing}${p.type === 'discret' ? html`<p class="chut">${CHUT}</p>` : nothing}${p.duree ? html`<p><b>Durée : ${duree(p.duree)}.</b> Lance le chrono quand tu commences.</p>` : nothing}<p>${T.aide}</p></div><button class="btn clair" @click=${b[1]}>${b[0]}</button></div>`;
 }
 
 const choisir = () => {
@@ -233,7 +234,7 @@ const ongletJouer = () => { const moi = S.r.classement.find((j) => j.id === S.mo
   return html`<header class="bandeau jeu"><button class="moi" aria-label="Comment jouer" @click=${() => { S.regles = true; dessiner(); }}>${svg(avatar(moi.av))}<span><b>${moi.nom}</b><small>${minuit() || 'Comment jouer ?'}</small></span></button><div class="score"><b>${moi.pts < 0 ? '−' : ''}${Math.abs(moi.pts)}</b><small>${moi.rang === 1 ? '1re place' : `${moi.rang}e place`}</small></div></header>
   <form class="forfait" @submit=${jouerCode}><h2>Une carte trouvée ?</h2><label class="cases ${S.erreur ? 'non' : ''}"><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="Code de la carte" .value=${S.code} @input=${(e) => { S.code = e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4); e.target.value = S.code; S.erreur = ''; dessiner(); }}>${[0, 1, 2, 3].map((i) => html`<b class=${S.code.length === i ? 'ici' : ''}>${S.code[i] ?? ''}</b>`)}</label><p class="erreur" role="alert">${S.erreur}</p>${enMain && !S.erreur ? html`<p class="main">Termine d’abord « ${enMain.nom || TYPES[enMain.type].nom} ». Seul un piège qu’on te refile passe quand même.</p>` : nothing}<button class="btn" ?disabled=${S.code.length < 4 || S.occupe}>${S.occupe ? 'Un instant…' : 'Révéler la carte'}</button></form>
   <section class="corps">${m ? html`<button class="secret ${S.voir ? 'ouvert' : ''}" aria-expanded=${!!S.voir} @click=${() => { S.voir = !S.voir; dessiner(); }}>${S.voir ? html`<span class="qui">${avDe(m.cible)}</span><span><small>Mission secrète, ${PTS_MISSION} points à la fin</small><b>${m.texte}</b>${m.etat === true ? html`<i>Mission accomplie</i>` : nothing}<small>Ton atout : ${fa.nom}</small>${fa.texte}<small>Touche pour cacher</small></span>` : html`${svg(balise('secret'))}<span><b>Ta mission secrète</b><small>Touche pour la lire, à l’abri des regards</small></span>`}</button>` : nothing}
-  <h2>Mes cartes en cours</h2>${cs.length ? cs.map((p) => carte(p, actions(p))) : html`<p class="vide">Rien pour l’instant. Des codes sont cachés dans tout le chalet.</p>`}
+  <h2>Mes cartes en cours</h2>${cs.length ? cs.map((p) => carte(p, html`${p.type === 'discret' && etatVote(p, S.r.now).etat !== 'ouvert' ? html`<strong class="chut plein">${CHUT}</strong>` : nothing}${actions(p)}`)) : html`<p class="vide">Rien pour l’instant. Des codes sont cachés dans tout le chalet.</p>`}
   <div class="louche"><span><b>Quelqu’un fait un truc louche ?</b><small>C’est peut-être un défi secret&nbsp;: +${PTS_GRILLE} si tu as raison, −${PTS_ERREUR} sinon.</small></span>${mini('Je t’ai grillé !', () => { S.choix = { type: 'griller' }; dessiner(); })}</div></section>`; };
 
 /* ---------- la montagne ---------- */

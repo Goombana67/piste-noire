@@ -109,3 +109,4 @@ svg{display:block}.av{width:100%;height:auto;flex:none}.av.rond{border-radius:50
 .forfait .main{font-weight:700;color:#2C3A70;text-align:center;margin:0 0 10px;font-size:15px}
 .louche{display:flex;flex-wrap:wrap;align-items:center;gap:12px;background:var(--ombre);border-radius:22px;padding:16px;margin-top:18px}.louche span{flex:1;min-width:150px}.louche b,.louche small{display:block}.louche .act{margin:0}
 .sort{display:flex;align-items:center;justify-content:center;gap:12px;font-size:19px}.sort .av{width:64px}.pile{display:grid;gap:12px;margin-top:16px}
+.chut{font-weight:800}.carte .chut{font-size:15px;color:var(--nuit)}.revele .chut{background:#fff;color:var(--nuit);border-radius:16px;padding:12px 16px}
