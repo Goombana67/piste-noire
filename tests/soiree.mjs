@@ -1,5 +1,5 @@
 import {chromium} from 'playwright-core'; import http from 'http'; import fs from 'fs'; import path from 'path';
-const R='/home/user/piste-noire', mt={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.woff2':'font/woff2','.png':'image/png'};
+const R=path.resolve(import.meta.dirname,'..'), mt={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.woff2':'font/woff2','.png':'image/png'};
 http.createServer((q,r)=>{const f=path.join(R,decodeURI(q.url.split('?')[0]).replace(/\/$/,'/index.html'));fs.readFile(f,(e,d)=>{r.writeHead(e?404:200,{'content-type':mt[path.extname(f)]??'text/plain','cache-control':'no-store'});r.end(d)})}).listen(8080);
 await fetch('http://127.0.0.1:9000/chalet.json?ns=demo-chalet-default-rtdb',{method:'DELETE',headers:{Authorization:'Bearer owner'}});
 const br=await chromium.launch({executablePath:'/usr/bin/google-chrome'}); fs.mkdirSync('vues',{recursive:true});
