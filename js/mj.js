@@ -1,0 +1,89 @@
+// La vue du maître du jeu : lancer, arbitrer, corriger, modifier les cartes et imprimer.
+import { html, nothing } from '../vendor/lit-html.js';
+import { S, net, pub, nomDe, avDe, svg, agir, sur, dessiner, carte, chrono, feuille, journal, podium, pluriel } from './appli.js';
+import { etatVote, etatPiege, MISSIONS, FACULTES } from './logique.js';
+import { TYPES, tirerSecrets, nouveauCode, nouvelleCle } from './paquet.js';
+import { avatar, picto, affiche } from './dessins.js';
+import { TS } from './reseau.js';
+import { toast } from './effets.js';
+import { renderSVG } from '../vendor/uqr.js';
+
+const M = { onglet: 'direct', cartes: null, edite: null, filtre: '' };
+const lien = () => `${location.origin}${location.pathname}#${S.cle}`;
+let qr; const QR = () => (qr ??= renderSVG(lien(), { border: 0, ecc: 'M' }));
+const maj = (code, v) => net.patch(Object.fromEntries(Object.entries(v).map(([k, x]) => [`prises/${code}/${k}`, x])));
+const b = (t, f, c = '') => html`<button class="mini ${c}" ?disabled=${S.occupe} @click=${f}>${t}</button>`;
+const deux = (cle, t, f, c = 'doux') => b(S.confirme === cle ? 'Confirmer ?' : t, () => sur(cle, f), c);
+
+async function charger() {
+  if (M.cartes || M.charge) return; M.charge = true;
+  try { const d = await net.lire('mj/' + S.secret); if (d) M.cartes = d.cartes ?? {}; else { M.refus = true; } } catch { toast('Impossible de charger les cartes.', 'mal'); setTimeout(() => { M.charge = false; }, 4000); }
+  dessiner();
+}
+const ecrireCarte = (code, c) => agir(async () => { await net.racine({ [`cartes/${code}`]: c, [`mj/${S.secret}/cartes/${code}`]: c }); if (c) M.cartes[code] = c; else delete M.cartes[code]; M.edite = null; });
+
+const lancer = () => agir(async () => {
+  const ids = Object.keys(pub().joueurs ?? {});
+  await net.patch({ 'etat/debut': TS, 'etat/fin': null, secrets: tirerSecrets(ids, Object.keys(MISSIONS), Object.keys(FACULTES)) });
+});
+const bonus = (j, d) => agir(() => net.poser(`public/bonus/${nouvelleCle(10)}`, { j, d, t: TS }));
+
+function direct() {
+  const e = pub().etat ?? {}, js = Object.entries(pub().joueurs ?? {});
+  if (!e.debut) return html`<div class="depart"><div class="qr">${svg(QR())}</div><div><h2>${js.length ? `${pluriel(js.length, 'inscrit')}` : 'Personne pour l’instant'}</h2><p>Fais scanner ce code pour créer les profils. Tant que tu n’as pas lancé, chacun ne voit que les noms des autres.</p>
+    <button class="btn" ?disabled=${js.length < 2 || S.occupe} @click=${() => sur('lancer', lancer)}>${S.confirme === 'lancer' ? `Lancer à ${js.length} ?` : 'Lancer la partie'}</button>${b('Copier le lien joueurs', () => navigator.clipboard.writeText(lien()).then(() => toast('Lien copié.')), 'doux')}</div></div>
+    <div class="grille">${js.map(([, j]) => html`<div class="tuile">${svg(avatar(j.av))}<span>${j.nom}</span></div>`)}</div>`;
+  if (e.fin) return html`${podium()}<div class="act centre">${deux('rouvrir', 'Rouvrir la partie', () => agir(() => net.patch({ 'etat/fin': null })))}</div>`;
+  const P = S.r.prises.filter((p) => !p.ok && !p.non), attente = P.filter((p) => p.type === 'defi' && p.fait);
+  const votes = P.filter((p) => p.type === 'discret' && etatVote(p, S.r.now).etat === 'ouvert');
+  const pieges = P.filter((p) => p.type === 'piege' && !etatPiege(p, S.r.now, pub().secrets).explose), duos = P.filter((p) => p.type === 'distri' && p.acc);
+  const verdict = (p) => html`${b('Validé', () => agir(() => maj(p.code, { ok: TS })))}${b('Raté', () => agir(() => maj(p.code, { non: TS })), 'doux')}`;
+  return html`<div class="colonnes"><section><h2>À valider</h2>
+    ${attente.map((p) => carte(p, html`<em class="plein">${nomDe(p.j)} dit l’avoir fait</em>${verdict(p)}`))}
+    ${duos.map((p) => carte(p, html`<em class="plein">${nomDe(p.cible)}, lancé par ${nomDe(p.j)}</em>${verdict(p)}`))}
+    ${votes.map((p) => { const v = etatVote(p, S.r.now); return carte(p, html`<em class="plein">${nomDe(p.j)} : ${v.oui} oui, ${v.non} non, il faut ${pluriel(v.q, 'vote')}. Reste ${chrono(v.fin - S.r.now)}.</em>`); })}
+    ${pieges.map((p) => { const x = etatPiege(p, S.r.now, pub().secrets); return carte(p, html`<em class="plein">Dans les mains de ${nomDe(x.porteur)}, encore ${chrono(x.fin - S.r.now)}</em>`); })}
+    ${attente.length + duos.length + votes.length + pieges.length ? nothing : html`<p class="vide">Rien à trancher. Profite de la soirée.</p>`}
+    <div class="act">${deux('fin', 'Terminer et afficher le podium', () => agir(() => net.patch({ 'etat/fin': TS })), 'rouge')}</div></section>
+    <section><h2>Ce qui vient de se passer</h2>${journal(20)}</section></div>`;
+}
+
+const joueurs = () => html`<ul class="gens">${S.r.classement.map((j) => html`<li>${svg(avatar(j.av))}<span><b>${j.nom}</b><small>${j.pts} pt${Math.abs(j.pts) > 1 ? 's' : ''}</small></span><div class="act">${b('−1', () => bonus(j.id, -1), 'doux')}${b('+1', () => bonus(j.id, 1))}${deux('pin' + j.id, 'Nouveau PIN', () => agir(async () => { await net.poser(`public/joueurs/${j.id}/pin`, null); toast(`${j.nom} choisira un nouveau code en se reconnectant.`); }))}${deux('sup' + j.id, 'Retirer', () => agir(() => net.patch({ [`joueurs/${j.id}`]: null, [`secrets/${j.id}`]: null })))}</div></li>`)}</ul>${S.r.classement.length ? nothing : html`<p class="vide">Aucun profil pour l’instant.</p>`}`;
+
+function statut(code) {
+  const p = pub().prises?.[code]; if (!p) return 'Pas encore trouvée';
+  if (p.type === 'piege') { const e = etatPiege(p, S.r.now, pub().secrets); return e.explose ? `Refermé sur ${nomDe(e.porteur)}` : `Chez ${nomDe(e.porteur)}`; }
+  return `Trouvée par ${nomDe(p.j)}`;
+}
+function cartes() {
+  const l = Object.entries(M.cartes).filter(([, c]) => !M.filtre || c.type === M.filtre).sort((a, x) => Object.keys(TYPES).indexOf(a[1].type) - Object.keys(TYPES).indexOf(x[1].type) || a[0].localeCompare(x[0]));
+  return html`<p>${pluriel(Object.keys(M.cartes).length, 'carte')}. Modifie les textes quand tu veux : le code imprimé reste le même.</p><div class="filtres"><button class=${M.filtre ? '' : 'on'} @click=${() => { M.filtre = ''; dessiner(); }}>Toutes</button>${Object.entries(TYPES).map(([k, t]) => html`<button class=${M.filtre === k ? 'on' : ''} @click=${() => { M.filtre = k; dessiner(); }}>${t.nom}</button>`)}</div>
+  <div class="act">${b('Ajouter une carte', () => { M.edite = { code: nouveauCode(M.cartes), type: M.filtre || 'defi', texte: '', pts: TYPES[M.filtre || 'defi'].pts, neuf: true }; dessiner(); })}</div>
+  <div class="paquet">${l.map(([code, c]) => html`<button class="ligne" @click=${() => { M.edite = { code, ...c }; dessiner(); }}><span class="cote t-${c.type}">${svg(picto(c.type))}</span><span><b class="code">${code}</b><span>${c.texte || TYPES[c.type].nom}</span><small>${statut(code)}</small></span></button>`)}</div>`;
+}
+function editeur() {
+  const c = M.edite, p = pub().prises?.[c.code], texte = ['defi', 'distri', 'discret'].includes(c.type), ch = (k) => (e) => { M.edite = { ...M.edite, [k]: k === 'pts' ? +e.target.value : e.target.value, ...(k === 'type' ? { pts: TYPES[e.target.value].pts } : {}) }; dessiner(); };
+  return feuille(`Carte ${c.code}`, html`<div class="form"><label>Type<select id="ed-type" @change=${ch('type')} ?disabled=${!!p}>${Object.entries(TYPES).map(([k, t]) => html`<option value=${k} ?selected=${k === c.type}>${t.nom}</option>`)}</select></label>
+    ${texte ? html`<label>Consigne<textarea id="ed-texte" rows="4" maxlength="200" .value=${c.texte ?? ''} @input=${ch('texte')}></textarea></label>` : nothing}
+    <label>Points<select id="ed-pts" @change=${ch('pts')}>${[1, 2, 3, 4, 5].map((n) => html`<option value=${n} ?selected=${n === c.pts}>${n}</option>`)}</select></label></div>
+    <button class="btn" ?disabled=${S.occupe || (texte && !c.texte?.trim())} @click=${async () => { const v = { type: c.type, texte: texte ? c.texte.trim() : '', pts: c.pts }; await ecrireCarte(c.code, v); if (p) await net.patch({ [`prises/${c.code}/texte`]: v.texte, [`prises/${c.code}/pts`]: v.pts }).catch(() => {}); }}>Enregistrer</button>
+    <div class="act centre">${p ? deux('raz', 'Remettre en jeu', () => agir(async () => { await net.poser(`public/prises/${c.code}`, null); M.edite = null; toast('Carte remise en jeu, scores corrigés.'); })) : nothing}${c.neuf || p ? nothing : deux('jeter', 'Supprimer', () => ecrireCarte(c.code, null))}</div>`, () => { M.edite = null; dessiner(); });
+}
+
+const ticket = (code) => html`<div class="ticket"><div class="souche">${svg('<svg viewBox="0 0 40 40"><path d="M2 34 15 9l7 12 4-6 12 19z" fill="#fff"/></svg>')}</div><div><small>Piste Noire</small><b>${code}</b><small>À taper dans l’appli</small></div></div>`;
+function impression() {
+  const codes = Object.keys(M.cartes).sort(), pages = []; for (let i = 0; i < codes.length; i += 32) pages.push(codes.slice(i, i + 32));
+  return html`<div class="noprint"><p>${pages.length > 1 ? `${pages.length} feuilles` : 'Une feuille'} A4 de cartes à découper, plus une affiche avec le QR code. Toutes les cartes se ressemblent, pour garder la surprise.</p><div class="act">${b('Imprimer les cartes', () => imprimer('cartes'))}${b('Imprimer l’affiche', () => imprimer('affiche-a4'))}</div></div>
+  <div class="feuilles">${pages.map((p) => html`<div class="a4 cartes">${p.map(ticket)}</div>`)}<div class="a4 affiche-a4">${svg(affiche())}<h1>Piste<br>Noire</h1><div class="scan"><div class="qr">${svg(QR())}</div><p><b>Scanne, crée ton profil, et ouvre l’œil.</b>Des codes sont cachés dans tout le chalet.</p></div></div></div>`;
+}
+function imprimer(q) { document.body.dataset.impression = q; setTimeout(() => print(), 50); }
+
+const reglages = () => html`<div class="options"><label class="bascule"><span><b>Faire confiance aux joueurs</b>Les défis sont validés dès qu’on appuie sur « C’est fait ».</span><input id="confiance" type="checkbox" .checked=${!!pub().etat?.confiance} @change=${(e) => agir(() => net.poser('public/etat/confiance', e.target.checked))}></label>
+  <div><b>Repartir de zéro</b><p>Garde les profils et les cartes, efface les scores, les missions et les cartes jouées. Pratique après un test.</p>${deux('zero', 'Remettre la partie à zéro', () => agir(async () => { await net.patch({ prises: null, bonus: null, secrets: null, 'etat/debut': null, 'etat/fin': null }); toast('Partie remise à zéro.'); }), 'rouge')}</div></div>`;
+
+export function vueMJ() {
+  charger();
+  if (M.refus) return html`<main class="etape"><h1>Ce lien MJ n’est pas valide</h1><p>Rouvre le lien complet que tu as reçu.</p></main>`;
+  const o = { direct: ['En direct', direct], joueurs: ['Joueurs', joueurs], cartes: ['Cartes', cartes], impression: ['Imprimer', impression], reglages: ['Réglages', reglages] };
+  return html`<main class="mj"><header class="noprint"><h1>Vue MJ</h1><div class="filtres" role="tablist">${Object.entries(o).map(([k, [t]]) => html`<button role="tab" aria-selected=${M.onglet === k} class=${M.onglet === k ? 'on' : ''} @click=${() => { M.onglet = k; dessiner(); }}>${t}</button>`)}</div></header><div class="mj-corps">${M.cartes || !['cartes', 'impression'].includes(M.onglet) ? o[M.onglet][1]() : html`<p class="vide">Chargement des cartes…</p>`}</div>${M.edite ? editeur() : nothing}</main>`;
+}

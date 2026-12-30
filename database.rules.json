@@ -1,0 +1,22 @@
+{
+  "rules": {
+    "chalet": {
+      "$cle": {
+        "public": {
+          ".read": "$cle.length >= 20",
+          ".write": "$cle.length >= 20 && (root.child('chalet').child($cle).exists() || !root.child('chalet').exists())"
+        },
+        "cartes": {
+          ".write": "$cle.length >= 20 && (root.child('chalet').child($cle).exists() || !root.child('chalet').exists())",
+          "$code": { ".read": "$cle.length >= 20" }
+        },
+        "mj": {
+          "$secret": {
+            ".read": "$secret.length >= 20",
+            ".write": "$secret.length >= 20 && (root.child('chalet').child($cle).exists() || !root.child('chalet').exists())"
+          }
+        }
+      }
+    }
+  }
+}
