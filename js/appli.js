@@ -313,7 +313,8 @@ function prevenir() {
   // arrivé après le lancement : on tire sa mission à ce moment-là
   if (S.moi && etat.debut && !S.r.fini && !pub().secrets?.[S.moi] && !S.tire) {
     const autres = Object.keys(pub().joueurs ?? {}).filter((i) => i !== S.moi), un = (t) => t[Math.floor(Math.random() * t.length)];
-    if (autres.length && pub().joueurs[S.moi]) { S.tire = true; net.prendre(`public/secrets/${S.moi}`, { cible: un(autres), mission: un(Object.keys(MISSIONS)), faculte: un(Object.keys(FACULTES)) }).catch(() => {}).finally(() => { S.tire = false; }); }
+    const prisesM = Object.values(pub().secrets ?? {}).map((s) => s.mission), libres = Object.keys(MISSIONS).filter((m) => !prisesM.includes(m));
+    if (autres.length && pub().joueurs[S.moi]) { S.tire = true; net.prendre(`public/secrets/${S.moi}`, { cible: un(autres), mission: un(libres.length ? libres : Object.keys(MISSIONS)), faculte: un(Object.keys(FACULTES)) }).catch(() => {}).finally(() => { S.tire = false; }); }
   }
 }
 export function dessiner() { if (net?.pret) S.r = calculer(pub(), net.now()); render(page(), racine); }

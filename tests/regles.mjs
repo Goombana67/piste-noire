@@ -2,8 +2,23 @@ import {calculer,etatVote,etatPiege} from '../js/logique.js'; import a from 'ass
 const v=(base,vs,now=1000)=>etatVote({vt:0.5,base,votes:Object.fromEntries(vs.map((x,i)=>[i,{v:x,t:i+1}]))},now).etat;
 a.equal(v(8,[1,1,1]),'ouvert');a.equal(v(8,[1,1,1,0]),'gagne');a.equal(v(8,[1,1,0,0]),'ouvert');a.equal(v(8,[1,1,0,0,0]),'perdu');a.equal(v(8,[1],2e5),'nul');a.equal(v(8,[1,1,0,0],2e5),'perdu');
 const J={a:{nom:'A'},b:{nom:'B'},c:{nom:'C'}};
-const base={joueurs:J,etat:{debut:1},secrets:{a:{cible:'b',mission:'chute',faculte:'miroir'},b:{cible:'c',mission:'devant',faculte:'bouclier'},c:{cible:'a',mission:'podium',faculte:'sangfroid'}}};
+const base={joueurs:J,etat:{debut:1},secrets:{a:{cible:'b',mission:'chute',faculte:'miroir'},b:{cible:'c',mission:'devant',faculte:'bouclier'},c:{cible:'a',mission:'fantome',faculte:'sangfroid'}}};
 let r=calculer({...base,prises:{X:{type:'tir',pts:1,j:'b',cible:'a',t:2,tt:3},Y:{type:'tir',pts:1,j:'a',cible:'b',t:4,tt:5},Z:{type:'tir',pts:1,j:'a',cible:'b',t:6,tt:7}}},100);
 a.deepEqual(r.scores,{a:0,b:-2,c:0});a.equal(r.missions.a.etat,true);
 r=calculer({...base,prises:{P:{type:'piege',pts:1,j:'a',t:1,passes:[{j:'a',t:1},{j:'c',t:9}]}}},130e3);a.equal(r.scores.c,0);r=calculer({...base,prises:{P:{type:'piege',pts:1,j:'a',t:1,passes:[{j:'a',t:1},{j:'c',t:9}]}}},250e3);a.deepEqual(r.scores,{a:0,b:0,c:-1});
-r=calculer({...base,etat:{debut:1,fin:500}},900);a.deepEqual(r.scores,{a:0,b:0,c:3});console.log('règles ok');
+r=calculer({...base,etat:{debut:1,fin:500}},900);a.deepEqual(r.scores,{a:0,b:0,c:3});
+// les missions « qui a fait quoi à qui » : a vise b, jugées en cours de partie puis à la fin
+const m=(mission,pub,fin)=>calculer({joueurs:J,etat:{debut:1,...(fin?{fin:500}:{})},secrets:{a:{cible:'b',mission,faculte:'veinard'}},...pub},900).missions.a.etat;
+const tir=(j,cible,t)=>({type:'tir',pts:1,j,cible,t,tt:t}), piege=(x,y)=>({type:'piege',pts:1,j:x,t:1,passes:[{j:x,t:1},{j:y,t:9}]});
+for(const [k,oui,non] of [
+  ['sniper',{prises:{X:tir('a','b',2)}},{prises:{X:tir('c','b',2)}}],
+  ['patate',{prises:{X:piege('a','b')}},{prises:{X:piege('c','b')}}],
+  ['claques',{prises:{X:tir('c','b',2),Y:tir('a','b',3)}},{prises:{X:tir('c','b',2)}}],
+  ['cadeau',{prises:{X:{type:'distri',pts:1,j:'a',cible:'b',t:1,ok:3}}},{prises:{X:{type:'distri',pts:1,j:'a',cible:'b',t:1,non:3}}}],
+  ['temoin',{prises:{X:{type:'defi',pts:2,j:'a',temoin:'b',t:1,ok:3}}},{prises:{X:{type:'defi',pts:2,j:'a',temoin:'c',t:1,ok:3}}}],
+  ['parano',{accus:{q:{de:'b',cible:'c',t:3}}},{accus:{q:{de:'c',cible:'b',t:3}}}],
+  ['balance',{prises:{X:{type:'discret',pts:3,j:'b',t:1,grille:{j:'a',t:3}}}},{prises:{X:{type:'discret',pts:3,j:'b',t:1,grille:{j:'c',t:3}}}}],
+]){a.equal(m(k,oui),true,k);a.equal(m(k,non),null,k);a.equal(m(k,non,1),false,k);}
+for(const [k,rate] of [['garde',{prises:{X:tir('c','b',2)}}],['fantome',{accus:{q:{de:'b',cible:'a',t:3}}}],['fantome',{prises:{X:{type:'discret',pts:3,j:'a',t:1,grille:{j:'b',t:3}}}}]]){a.equal(m(k,rate),false,k);a.equal(m(k,{}),null,k);a.equal(m(k,{},1),true,k);}
+r=calculer({...base,secrets:{},prises:{X:{type:'discret',pts:3,j:'b',t:1,grille:{j:'a',t:3}}},accus:{q:{de:'c',cible:'b',t:4}}},900);a.deepEqual(r.scores,{a:1,b:0,c:-2});
+console.log('règles ok');

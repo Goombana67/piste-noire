@@ -17,6 +17,15 @@ export const MISSIONS = {
   devant: { texte: 'Termine la soirée devant {X} au classement.', etat: (r, m, c, fin) => (fin ? r.scores[m] > r.scores[c] : null) },
   podium: { texte: 'Empêche {X} de finir dans les trois premières places.', etat: (r, m, c, fin) => (fin ? rang(r.scores, c) > 3 : null) },
   lanterne: { texte: 'Fais en sorte que {X} ne finisse pas en dernière place.', etat: (r, m, c, fin) => (fin ? Object.values(r.scores).some((s) => s < r.scores[c]) : null) },
+  sniper: { texte: 'Tire toi-même un coup de feu sur {X}.', etat: (r, m, c, fin) => r.liens.has(`tir:${m}:${c}`) || (fin ? false : null) },
+  patate: { texte: 'Refile un piège à {X}.', etat: (r, m, c, fin) => r.liens.has(`patate:${m}:${c}`) || (fin ? false : null) },
+  claques: { texte: 'Fais en sorte que {X} se prenne au moins 2 coups de feu dans la soirée.', etat: (r, m, c, fin) => r.stats[c].recus >= 2 || (fin ? false : null) },
+  garde: { texte: 'Protège {X} : aucun coup de feu ne doit l’atteindre de la soirée.', etat: (r, m, c, fin) => (r.stats[c].recus ? false : fin || null) },
+  cadeau: { texte: 'Donne un distri-défi à {X} et fais-le-lui réussir.', etat: (r, m, c, fin) => r.liens.has(`distri:${m}:${c}`) || (fin ? false : null) },
+  temoin: { texte: 'Fais valider un de tes défis par {X}.', etat: (r, m, c, fin) => r.liens.has(`temoin:${c}:${m}`) || (fin ? false : null) },
+  parano: { texte: 'Pousse {X} à accuser quelqu’un à tort.', etat: (r, m, c, fin) => r.stats[c].erreurs > 0 || (fin ? false : null) },
+  balance: { texte: 'Démasque {X} pendant un de ses défis secrets.', etat: (r, m, c, fin) => r.liens.has(`grille:${m}:${c}`) || (fin ? false : null) },
+  fantome: { texte: 'Ne te fais jamais accuser par {X}, à tort ou à raison.', etat: (r, m, c, fin) => (r.liens.has(`accuse:${c}:${m}`) ? false : fin || null) },
 };
 // L'heure de fin peut être fixée à l'avance : la partie s'arrête toute seule quand elle passe.
 export const estFinie = (pub, now) => !!pub.etat?.fin && now >= pub.etat.fin;
@@ -70,8 +79,9 @@ export function calculer(pub, maintenant) {
   const joueurs = pub.joueurs ?? {}, ids = Object.keys(joueurs), secrets = pub.secrets ?? {}, fini = estFinie(pub, maintenant);
   const now = fini ? Math.min(maintenant, pub.etat.fin) : maintenant;
   const zero = () => Object.fromEntries(ids.map((i) => [i, 0]));
-  const r = { scores: zero(), pertes: zero(), rates: zero(), reussis: zero(), trouvees: zero(), journal: [], missions: {}, fini };
-  r.stats = Object.fromEntries(ids.map((i) => [i, { cartes: 0, defis: 0, tirs: 0, recus: 0, refiles: 0, temoin: 0 }]));
+  const r = { scores: zero(), pertes: zero(), rates: zero(), reussis: zero(), trouvees: zero(), journal: [], missions: {}, liens: new Set(), fini };
+  const lien = (genre, de, a) => r.liens.add(`${genre}:${de}:${a}`); // qui a fait quoi à qui, pour les missions
+  r.stats = Object.fromEntries(ids.map((i) => [i, { cartes: 0, defis: 0, tirs: 0, recus: 0, refiles: 0, temoin: 0, erreurs: 0 }]));
   const stat = (id, k) => { if (r.stats[id]) r.stats[id][k]++; };
   const plus = (id, d) => { if (id in r.scores) { r.scores[id] += d; if (d < 0) r.pertes[id] -= d; } };
   const note = (id, t, genre, qui, texte, d = 0, avec) => r.journal.push({ id, t, genre, qui, texte, d, avec });
@@ -82,7 +92,8 @@ export function calculer(pub, maintenant) {
 
   for (const p of prises) {
     const n = p.pts ?? 1;
-    if (p.ok && p.temoin) stat(p.temoin, 'temoin');
+    if (p.ok && p.temoin) { stat(p.temoin, 'temoin'); lien('temoin', p.temoin, p.type === 'distri' ? p.cible : p.j); }
+    if (p.ok && p.type === 'distri') lien('distri', p.j, p.cible);
     if (p.type !== 'piege' && p.j in r.trouvees) r.trouvees[p.j]++;
     // Refuser ou abandonner coûte des points ; tenter et rater n'en coûte pas.
     if (p.non && p.aba) plus(p.type === 'distri' ? p.cible : p.j, -PTS_REFUS);
@@ -100,7 +111,7 @@ export function calculer(pub, maintenant) {
       if (p.non) { if (p.cible in r.rates) r.rates[p.cible]++; note(p.code, p.non, 'distri', p.cible, `${nom(p.cible)} ${rate} le défi lancé par ${nom(p.j)}`, cout, p.j); }
     } else if (p.type === 'discret') {
       const v = etatVote(p, now), g = p.grille;
-      if (g) { plus(g.j, PTS_GRILLE); if (p.j in r.rates) r.rates[p.j]++; note(p.code, g.t, 'grille', g.j, `${nom(g.j)} grille ${nom(p.j)} en plein défi secret`, PTS_GRILLE, p.j); }
+      if (g) { lien('grille', g.j, p.j); lien('accuse', g.j, p.j); plus(g.j, PTS_GRILLE); if (p.j in r.rates) r.rates[p.j]++; note(p.code, g.t, 'grille', g.j, `${nom(g.j)} grille ${nom(p.j)} en plein défi secret`, PTS_GRILLE, p.j); }
       else if (p.non) { if (p.j in r.rates) r.rates[p.j]++; note(p.code, p.non, 'discret', p.j, `${nom(p.j)} ${rate} un défi secret`, cout); }
       else if (p.ok) { plus(p.j, n); if (p.j in r.reussis) r.reussis[p.j]++; note(p.code, p.ok, 'discret', p.j, `${nom(p.j)} réussit un défi secret`, n); }
       else if (v.etat === 'gagne') { plus(p.j, n); if (p.j in r.reussis) r.reussis[p.j]++; note(p.code, v.t, 'discret', p.j, `${nom(p.j)} réussit un défi secret`, n); }
@@ -109,19 +120,19 @@ export function calculer(pub, maintenant) {
       const e = etatPiege(p, now, secrets);
       if (!e) continue;
       for (const x of new Set(e.passes.map((y) => y.j))) if (x in r.trouvees) r.trouvees[x]++;
-      e.passes.slice(0, -1).forEach((x) => stat(x.j, 'refiles'));
+      e.passes.slice(0, -1).forEach((x, i) => { stat(x.j, 'refiles'); lien('patate', x.j, e.passes[i + 1].j); });
       if (e.explose) { plus(e.porteur, -n); note(p.code, e.fin, 'piege', e.porteur, `Le piège se referme sur ${nom(e.porteur)}`, -n); }
     }
   }
   const vus = {};
   for (const p of prises.filter((x) => x.type === 'tir' && x.cible && x.tt).sort((a, b) => a.tt - b.tt)) {
     const n = p.pts ?? 1, f = vus[p.cible] ? null : secrets[p.cible]?.faculte;
-    vus[p.cible] = 1; stat(p.j, 'tirs'); stat(p.cible, 'recus');
+    vus[p.cible] = 1; lien('tir', p.j, p.cible); stat(p.j, 'tirs'); stat(p.cible, 'recus');
     if (f === 'bouclier') note(p.code, p.tt, 'tir', p.cible, `${nom(p.j)} tire sur ${nom(p.cible)}… qui a la peau dure`, 0, p.j);
     else if (f === 'miroir') { plus(p.j, -n); note(p.code, p.tt, 'tir', p.j, `${nom(p.j)} tire sur ${nom(p.cible)}… ricochet !`, -n, p.cible); }
     else { plus(p.cible, -n); note(p.code, p.tt, 'tir', p.cible, `${nom(p.j)} tire sur ${nom(p.cible)}`, -n, p.j); }
   }
-  for (const [id, a] of Object.entries(pub.accus ?? {})) { plus(a.de, -PTS_ERREUR); note(id, a.t, 'erreur', a.de, `${nom(a.de)} soupçonne ${nom(a.cible)} à tort`, -PTS_ERREUR, a.cible); }
+  for (const [id, a] of Object.entries(pub.accus ?? {})) { lien('accuse', a.de, a.cible); stat(a.de, 'erreurs'); plus(a.de, -PTS_ERREUR); note(id, a.t, 'erreur', a.de, `${nom(a.de)} soupçonne ${nom(a.cible)} à tort`, -PTS_ERREUR, a.cible); }
   for (const [id, b] of Object.entries(pub.bonus ?? {})) { plus(b.j, b.d); note(id, b.t, 'mj', b.j, b.d > 0 ? `Le MJ récompense ${nom(b.j)}` : `Le MJ sanctionne ${nom(b.j)}`, b.d); }
 
   // Missions secrètes : jugées sur les scores d'avant missions, comptées seulement à la fin.
