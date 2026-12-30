@@ -96,7 +96,7 @@ export function calculer(pub, maintenant) {
     if (p.ok && p.type === 'distri') lien('distri', p.j, p.cible);
     if (p.type !== 'piege' && p.j in r.trouvees) r.trouvees[p.j]++;
     // Refuser ou abandonner coûte des points ; tenter et rater n'en coûte pas.
-    if (p.non && p.aba) plus(p.type === 'distri' ? p.cible : p.j, -PTS_REFUS);
+    if (p.non && p.aba) plus(p.type === 'distri' && p.cible ? p.cible : p.j, -PTS_REFUS);
     const cout = p.aba ? -PTS_REFUS : 0, rate = p.aba ? 'abandonne' : 'rate';
     if (p.type === 'point') {
       const d = secrets[p.j]?.faculte === 'veinard' && !chance[p.j] ? n + 1 : n;
@@ -107,8 +107,9 @@ export function calculer(pub, maintenant) {
       if (p.non) { if (p.j in r.rates) r.rates[p.j]++; note(p.code, p.non, 'defi', p.j, `${nom(p.j)} ${rate} un défi`, cout); }
     } else if (p.type === 'distri') {
       for (const [k, t] of Object.entries(p.refus ?? {})) { plus(k, -PTS_REFUS); if (k in r.rates) r.rates[k]++; note(p.code + k, t, 'distri', k, `${nom(k)} refuse le défi lancé par ${nom(p.j)}`, -PTS_REFUS, p.j); }
-      if (p.ok) { plus(p.j, n); plus(p.cible, n); if (p.cible in r.reussis) r.reussis[p.cible]++; note(p.code, p.ok, 'distri', p.cible, `${nom(p.cible)} réussit le défi lancé par ${nom(p.j)}${par(p)}`, n, p.j); }
-      if (p.non) { if (p.cible in r.rates) r.rates[p.cible]++; note(p.code, p.non, 'distri', p.cible, `${nom(p.cible)} ${rate} le défi lancé par ${nom(p.j)}`, cout, p.j); }
+      if (p.ok) { plus(p.j, n); if (!p.seul) plus(p.cible, n); if (p.cible in r.reussis) r.reussis[p.cible]++; note(p.code, p.ok, 'distri', p.seul ? p.j : p.cible, `${nom(p.cible)} réussit le défi lancé par ${nom(p.j)}${par(p)}`, n, p.seul ? p.cible : p.j); }
+      if (p.non && !p.cible) { if (p.j in r.rates) r.rates[p.j]++; note(p.code, p.non, 'distri', p.j, `${nom(p.j)} garde un distri-défi pour soi`, cout); }
+      else if (p.non) { if (p.cible in r.rates) r.rates[p.cible]++; note(p.code, p.non, 'distri', p.cible, `${nom(p.cible)} ${rate} le défi lancé par ${nom(p.j)}`, cout, p.j); }
     } else if (p.type === 'discret') {
       const v = etatVote(p, now), g = p.grille;
       if (g) { lien('grille', g.j, p.j); lien('accuse', g.j, p.j); plus(g.j, PTS_GRILLE); if (p.j in r.rates) r.rates[p.j]++; note(p.code, g.t, 'grille', g.j, `${nom(g.j)} grille ${nom(p.j)} en plein défi secret`, PTS_GRILLE, p.j); }

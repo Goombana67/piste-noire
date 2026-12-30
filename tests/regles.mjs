@@ -22,3 +22,4 @@ for(const [k,oui,non] of [
 for(const [k,rate] of [['garde',{prises:{X:tir('c','b',2)}}],['fantome',{accus:{q:{de:'b',cible:'a',t:3}}}],['fantome',{prises:{X:{type:'discret',pts:3,j:'a',t:1,grille:{j:'b',t:3}}}}]]){a.equal(m(k,rate),false,k);a.equal(m(k,{}),null,k);a.equal(m(k,{},1),true,k);}
 r=calculer({...base,secrets:{},prises:{X:{type:'discret',pts:3,j:'b',t:1,grille:{j:'a',t:3}}},accus:{q:{de:'c',cible:'b',t:4}}},900);a.deepEqual(r.scores,{a:1,b:0,c:-2});
 console.log('règles ok');
+r=calculer({...base,secrets:{},prises:{X:{type:'distri',pts:1,seul:true,j:'a',cible:'b',t:1,ok:3},Y:{type:'distri',pts:1,j:'c',t:1,non:3,aba:true}}},900);a.deepEqual(r.scores,{a:1,b:0,c:-4});console.log('distri ok');
