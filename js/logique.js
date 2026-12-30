@@ -1,6 +1,6 @@
 // Toutes les règles du jeu. Les scores ne sont jamais stockés : ils se déduisent des cartes
 // jouées, donc annuler une carte dans la vue MJ corrige tout le monde d'un coup.
-export const DUREE_VOTE = 120e3, DUREE_PIEGE = 120e3, PTS_MISSION = 3, PTS_REFUS = 4, PTS_GRILLE = 1, PTS_ERREUR = 2;
+export const DUREE_VOTE = 120e3, DUREE_PIEGE = 120e3, PTS_MISSION = 5, PTS_REFUS = 4, PTS_GRILLE = 1, PTS_ERREUR = 2;
 
 export const FACULTES = {
   bouclier: { nom: 'Peau dure', texte: 'Le premier coup de feu que tu reçois ne te coûte rien.' },
@@ -8,24 +8,26 @@ export const FACULTES = {
   veinard: { nom: 'Bonne étoile', texte: 'Ta première carte Point gratuit vaut 2 points.' },
   sangfroid: { nom: 'Sang-froid', texte: 'Tu as 4 minutes pour refiler un piège, au lieu de 2.' },
 };
-// {X} est remplacé par le nom de la cible. etat() renvoie true (réussi), false (raté) ou null (en cours).
+// Réglées pour réussir environ une fois sur deux quand on joue le jeu (tests/equilibre.mjs).
+// {X} : nom de la cible. {N} : seuil, fixé au tirage selon le nombre de joueurs. etat() renvoie true (réussi), false (raté) ou null (en cours).
 export const MISSIONS = {
-  chute: { texte: 'Débrouille-toi pour que {X} perde au moins 1 point.', etat: (r, m, c, fin) => r.pertes[c] > 0 || (fin ? false : null) },
+  chute: { texte: 'Débrouille-toi pour que {X} perde au moins {N} points dans la soirée.', seuil: (nb) => (nb <= 9 ? 5 : nb <= 12 ? 4 : 3), etat: (r, m, c, fin, n) => r.pertes[c] >= n || (fin ? false : null) },
   rate: { texte: 'Débrouille-toi pour que {X} rate ou refuse au moins un défi.', etat: (r, m, c, fin) => r.rates[c] > 0 || (fin ? false : null) },
-  ange: { texte: 'Aide {X} à réussir au moins un défi, sans jamais dire pourquoi.', etat: (r, m, c, fin) => r.reussis[c] > 0 || (fin ? false : null) },
-  pisteur: { texte: 'Mets {X} sur la piste : il lui faut au moins 3 cartes trouvées.', etat: (r, m, c, fin) => r.trouvees[c] >= 3 || (fin ? false : null) },
+  ange: { texte: 'Aide {X} à réussir au moins {N} défi{s}, sans jamais dire pourquoi.', seuil: (nb) => (nb <= 11 ? 2 : 1), etat: (r, m, c, fin, n) => r.reussis[c] >= n || (fin ? false : null) },
+  pisteur: { texte: 'Mets {X} sur la piste : il lui faut au moins {N} cartes trouvées.', seuil: (nb) => Math.max(3, Math.round(64 / nb)), etat: (r, m, c, fin, n) => r.trouvees[c] >= n || (fin ? false : null) },
   devant: { texte: 'Termine la soirée devant {X} au classement.', etat: (r, m, c, fin) => (fin ? r.scores[m] > r.scores[c] : null) },
-  podium: { texte: 'Empêche {X} de finir dans les trois premières places.', etat: (r, m, c, fin) => (fin ? rang(r.scores, c) > 3 : null) },
-  lanterne: { texte: 'Fais en sorte que {X} ne finisse pas en dernière place.', etat: (r, m, c, fin) => (fin ? Object.values(r.scores).some((s) => s < r.scores[c]) : null) },
+  podium: { texte: 'Empêche {X} de finir dans la première moitié du classement.', etat: (r, m, c, fin) => (fin ? !moitie(r, c) : null) },
+  lanterne: { texte: 'Fais finir {X} dans la première moitié du classement.', etat: (r, m, c, fin) => (fin ? moitie(r, c) : null) },
   sniper: { texte: 'Tire toi-même un coup de feu sur {X}.', etat: (r, m, c, fin) => r.liens.has(`tir:${m}:${c}`) || (fin ? false : null) },
   patate: { texte: 'Arrange-toi pour que {X} se retrouve avec un piège entre les mains.', etat: (r, m, c, fin) => r.pieges[c] > 0 || (fin ? false : null) },
-  claques: { texte: 'Fais en sorte que {X} se prenne au moins 2 coups de feu dans la soirée.', etat: (r, m, c, fin) => r.stats[c].recus >= 2 || (fin ? false : null) },
-  garde: { texte: 'Protège {X} : aucun coup de feu ne doit l’atteindre de la soirée.', etat: (r, m, c, fin) => (r.stats[c].recus ? false : fin || null) },
-  temoin: { texte: 'Fais valider un de tes défis par {X}.', etat: (r, m, c, fin) => r.liens.has(`temoin:${c}:${m}`) || (fin ? false : null) },
+  claques: { texte: 'Fais en sorte que {X} se prenne au moins {N} coups de feu dans la soirée.', seuil: (nb) => (nb <= 10 ? 3 : 2), etat: (r, m, c, fin, n) => r.stats[c].recus >= n || (fin ? false : null) },
+  garde: { texte: 'Protège {X} : pas plus de {N} coup{s} de feu de toute la soirée.', zero: 'Protège {X} : aucun coup de feu ne doit l’atteindre de la soirée.', seuil: (nb) => (nb <= 13 ? 1 : 0), etat: (r, m, c, fin, n) => (r.stats[c].recus > n ? false : fin || null) },
+  temoin: { texte: 'Fais valider un de tes défis par {X}, comme témoin ou par son vote.', etat: (r, m, c, fin) => r.liens.has(`temoin:${c}:${m}`) || (fin ? false : null) },
   parano: { texte: 'Pousse {X} à accuser quelqu’un à tort.', etat: (r, m, c, fin) => r.stats[c].erreurs > 0 || (fin ? false : null) },
-  balance: { texte: 'Démasque {X} pendant un de ses défis secrets.', etat: (r, m, c, fin) => r.liens.has(`grille:${m}:${c}`) || (fin ? false : null) },
-  fantome: { texte: 'Ne te fais jamais accuser par {X}, à tort ou à raison.', etat: (r, m, c, fin) => (r.liens.has(`accuse:${c}:${m}`) ? false : fin || null) },
+  balance: { texte: 'Démasque quelqu’un en plein défi secret avant que {X} n’y arrive.', etat: (r, m, c, fin) => { const a = r.grilles[m] ?? Infinity, b = r.grilles[c] ?? Infinity; return a < b ? true : b < Infinity || fin ? false : null; } },
+  fantome: { texte: 'Prends un air louche : fais-toi accuser par {X}, à tort ou à raison.', etat: (r, m, c, fin) => r.liens.has(`accuse:${c}:${m}`) || (fin ? false : null) },
 };
+const moitie = (r, id) => rang(r.scores, id) <= Math.ceil(Object.keys(r.scores).length / 2);
 // L'heure de fin peut être fixée à l'avance : la partie s'arrête toute seule quand elle passe.
 export const estFinie = (pub, now) => !!pub.etat?.fin && now >= pub.etat.fin;
 export const rang = (scores, id) => 1 + Object.values(scores).filter((s) => s > scores[id]).length;
@@ -49,6 +51,9 @@ export function parleDe(texte = '', pseudo = '') {
   return [...texte.matchAll(/([.!?]\s+)?(\p{Lu}[\p{L}]+)/gu)].some((m) => m.index && !m[1] && mots.has(plat(m[2])));
 }
 export const HASARD = /\{hasard\}/gi;
+
+/** Le seuil d'une mission est figé au tirage : une arrivée tardive ne le change pas. */
+export const avecSeuil = (s, nb) => { const n = MISSIONS[s.mission]?.seuil?.(nb); return n == null ? s : { ...s, n }; };
 
 export const quorum = (base) => Math.max(1, Math.ceil(base / 2));
 
@@ -78,7 +83,7 @@ export function calculer(pub, maintenant) {
   const joueurs = pub.joueurs ?? {}, ids = Object.keys(joueurs), secrets = pub.secrets ?? {}, fini = estFinie(pub, maintenant);
   const now = fini ? Math.min(maintenant, pub.etat.fin) : maintenant;
   const zero = () => Object.fromEntries(ids.map((i) => [i, 0]));
-  const r = { scores: zero(), pertes: zero(), rates: zero(), reussis: zero(), trouvees: zero(), pieges: zero(), journal: [], missions: {}, liens: new Set(), fini };
+  const r = { scores: zero(), pertes: zero(), rates: zero(), reussis: zero(), trouvees: zero(), pieges: zero(), grilles: {}, journal: [], missions: {}, liens: new Set(), fini };
   const lien = (genre, de, a) => r.liens.add(`${genre}:${de}:${a}`); // qui a fait quoi à qui, pour les missions
   r.stats = Object.fromEntries(ids.map((i) => [i, { cartes: 0, defis: 0, tirs: 0, recus: 0, refiles: 0, temoin: 0, erreurs: 0 }]));
   const stat = (id, k) => { if (r.stats[id]) r.stats[id][k]++; };
@@ -114,8 +119,9 @@ export function calculer(pub, maintenant) {
       if (p.non && !p.cible) { if (p.j in r.rates) r.rates[p.j]++; note(p.code, p.non, 'distri', p.j, `${nom(p.j)} garde un distri-défi pour soi`, cout); }
       else if (p.non) { if (p.cible in r.rates) r.rates[p.cible]++; note(p.code, p.non, 'distri', p.cible, `${nom(p.cible)} ${rate} le défi lancé par ${nom(p.j)}`, cout, p.j); }
     } else if (p.type === 'discret') {
-      const v = etatVote(p, now), g = p.grille;
-      if (g) { lien('grille', g.j, p.j); lien('accuse', g.j, p.j); plus(g.j, PTS_GRILLE); if (p.j in r.rates) r.rates[p.j]++; note(p.code, g.t, 'grille', g.j, `${nom(g.j)} grille ${nom(p.j)} en plein défi secret`, PTS_GRILLE, p.j); }
+      const v = etatVote(p, now), g = p.grille, gagne = !g && !p.non && (p.ok || v.etat === 'gagne');
+      if (gagne) for (const [x, y] of Object.entries(p.votes ?? {})) if (y.v && y.t >= p.vt) lien('temoin', x, p.j);
+      if (g) { r.grilles[g.j] = Math.min(g.t, r.grilles[g.j] ?? Infinity); lien('accuse', g.j, p.j); plus(g.j, PTS_GRILLE); if (p.j in r.rates) r.rates[p.j]++; note(p.code, g.t, 'grille', g.j, `${nom(g.j)} grille ${nom(p.j)} en plein défi secret`, PTS_GRILLE, p.j); }
       else if (p.non) { if (p.j in r.rates) r.rates[p.j]++; note(p.code, p.non, 'discret', p.j, `${nom(p.j)} ${rate} un défi secret`, cout); }
       else if (p.ok) { plus(p.j, n); if (p.j in r.reussis) r.reussis[p.j]++; note(p.code, p.ok, 'discret', p.j, `${nom(p.j)} réussit un défi secret`, n); }
       else if (v.etat === 'gagne') { plus(p.j, n); if (p.j in r.reussis) r.reussis[p.j]++; note(p.code, v.t, 'discret', p.j, `${nom(p.j)} réussit un défi secret`, n); }
@@ -142,7 +148,8 @@ export function calculer(pub, maintenant) {
   // Missions secrètes : jugées sur les scores d'avant missions, comptées seulement à la fin.
   for (const [id, s] of Object.entries(secrets)) {
     if (!joueurs[id] || !joueurs[s.cible] || !MISSIONS[s.mission]) continue;
-    r.missions[id] = { ...s, texte: MISSIONS[s.mission].texte.replaceAll('{X}', nom(s.cible)), etat: MISSIONS[s.mission].etat(r, id, s.cible, fini) };
+const M = MISSIONS[s.mission], n = s.n ?? M.seuil?.(ids.length);
+    r.missions[id] = { ...s, texte: (n === 0 ? M.zero : M.texte).replaceAll('{X}', nom(s.cible)).replace('{N}', n).replace('{s}', n > 1 ? 's' : ''), etat: M.etat(r, id, s.cible, fini, n) };
   }
   for (const i of ids) { r.stats[i].cartes = r.trouvees[i] - (fini ? 0 : prises.filter((p) => secretEnCours(p, i, now)).length); /* un défi secret en cours ne se devine pas au compteur */ r.stats[i].defis = r.reussis[i]; }
   if (fini) for (const [id, m] of Object.entries(r.missions)) if (m.etat) r.scores[id] += PTS_MISSION;

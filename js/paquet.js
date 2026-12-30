@@ -22,7 +22,7 @@ export const REGLES = {
     ['−4', 'Refuser ou abandonner un défi', 'Le rater ne coûte rien.'],
     ['+1', 'Griller un défi secret', 'Touche « Je t’ai grillé ! » et désigne la personne. Si tu te trompes, tu perds 2 points.'],
     ['+2', 'Gagner un duel', 'Les points vont à qui gagne, même si l’autre a trouvé la carte.'],
-    ['+3', 'Réussir ta mission secrète', 'Tu la reçois au départ, avec un atout. Elle compte à la fin.'],
+    ['+5', 'Réussir ta mission secrète', 'Tu la reçois au départ, avec un atout. Elle compte à la fin.'],
   ],
 };
 const c = (type, texte = '', nom = '', duree) => ({ type, nom, texte, pts: TYPES[type].pts, ...(duree ? { duree } : {}) }); // durée en minutes

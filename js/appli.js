@@ -1,7 +1,7 @@
 import { html, render, nothing } from '../vendor/lit-html.js';
 import { unsafeHTML } from '../vendor/directives/unsafe-html.js';
 import { Reseau, TS, empreinte } from './reseau.js';
-import { calculer, etatVote, etatPiege, MISSIONS, FACULTES, PTS_MISSION, PTS_REFUS, PTS_GRILLE, PTS_ERREUR, DUREE_VOTE, HASARD, bloque, secretEnCours, etatChrono, parleDe, resume } from './logique.js';
+import { calculer, etatVote, etatPiege, MISSIONS, FACULTES, PTS_MISSION, PTS_REFUS, PTS_GRILLE, PTS_ERREUR, DUREE_VOTE, HASARD, avecSeuil, bloque, secretEnCours, etatChrono, parleDe, resume } from './logique.js';
 import { TYPES, REGLES, nouvelleCle, paquetInitial } from './paquet.js';
 import { avatar, avatarHasard, affiche, balise, picto, PIECES, PIECES_NOMS, FONDS } from './dessins.js';
 import { son, toast, confettis } from './effets.js';
@@ -326,7 +326,7 @@ function prevenir() {
   if (S.moi && etat.debut && !S.r.fini && !pub().secrets?.[S.moi] && !S.tire) {
     const autres = Object.keys(pub().joueurs ?? {}).filter((i) => i !== S.moi), un = (t) => t[Math.floor(Math.random() * t.length)];
     const prisesM = Object.values(pub().secrets ?? {}).map((s) => s.mission), libres = Object.keys(MISSIONS).filter((m) => !prisesM.includes(m));
-    if (autres.length && pub().joueurs[S.moi]) { S.tire = true; net.prendre(`public/secrets/${S.moi}`, { cible: un(autres), mission: un(libres.length ? libres : Object.keys(MISSIONS)), faculte: un(Object.keys(FACULTES)) }).catch(() => {}).finally(() => { S.tire = false; }); }
+    if (autres.length && pub().joueurs[S.moi]) { S.tire = true; net.prendre(`public/secrets/${S.moi}`, avecSeuil({ cible: un(autres), mission: un(libres.length ? libres : Object.keys(MISSIONS)), faculte: un(Object.keys(FACULTES)) }, autres.length + 1)).catch(() => {}).finally(() => { S.tire = false; }); }
   }
 }
 export function dessiner() { if (net?.pret) S.r = calculer(pub(), net.now()); render(page(), racine); }

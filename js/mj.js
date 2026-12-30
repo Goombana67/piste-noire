@@ -1,7 +1,7 @@
 // La vue du maître du jeu : lancer, arbitrer, corriger, modifier les cartes et imprimer.
 import { html, nothing } from '../vendor/lit-html.js';
 import { S, net, pub, nomDe, avDe, svg, agir, sur, dessiner, carte, chrono, feuille, journal, podium, pluriel } from './appli.js';
-import { etatVote, etatPiege, etatChrono, HASARD, MISSIONS, FACULTES } from './logique.js';
+import { etatVote, etatPiege, etatChrono, HASARD, avecSeuil, MISSIONS, FACULTES } from './logique.js';
 import { TYPES, REGLES, tirerSecrets, nouveauCode, nouvelleCle } from './paquet.js';
 import { avatar, avatarHasard, picto, balise, affiche } from './dessins.js';
 import { TS } from './reseau.js';
@@ -24,7 +24,7 @@ const ecrireCarte = (code, c) => agir(async () => { await net.racine({ [`cartes/
 
 const lancer = () => agir(async () => {
   const ids = Object.keys(pub().joueurs ?? {});
-  await net.patch({ 'etat/debut': TS, ...finPassee(), secrets: tirerSecrets(ids, Object.keys(MISSIONS), Object.keys(FACULTES)) });
+  await net.patch({ 'etat/debut': TS, ...finPassee(), secrets: Object.fromEntries(Object.entries(tirerSecrets(ids, Object.keys(MISSIONS), Object.keys(FACULTES))).map(([k, s]) => [k, avecSeuil(s, ids.length)])) });
 });
 const finPassee = () => ((pub().etat?.fin ?? 0) <= net.now() ? { 'etat/fin': null } : {}); // une heure de fin déjà fixée survit au lancement
 const dateFr = (t) => new Date(t).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
