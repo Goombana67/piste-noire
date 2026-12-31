@@ -9,7 +9,7 @@ export const TYPES = {
 };
 // Les règles, telles qu'on les lit dans l'appli et sur la feuille A4 à afficher. Sans dévoiler les défis.
 export const REGLES = {
-  but: 'Trouve les cartes cachées dans le chalet et tape leur code dans l’appli. Le plus de points à la fin gagne.',
+  but: 'Trouve les cartes cachées dans le chalet et tape leur code dans l’appli. Le plus de points gagne ; à égalité, le plus de défis réussis. La partie s’arrête quand tous les défis sont terminés, ou à l’heure prévue.',
   cartes: [
     ['point', '+1', 'Le point tombe tout de suite. Chaque carte ne sert qu’une fois.'],
     ['defi', '+2', 'Fais-le devant un témoin, qui valide dans l’appli. Le MJ peut valider aussi. Finis-le avant de taper un autre code.'],

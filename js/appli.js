@@ -336,7 +336,13 @@ function peindre() {
   for (let n; (n = w.nextNode());) if (/ [:?!;»]|« /.test(n.data)) n.data = n.data.replace(/ ([:?!;»])/g, '\u00a0$1').replace(/« /g, '«\u00a0');
 }
 export function dessiner() { if (net?.pret) S.r = calculer(pub(), net.now()); peindre(); }
-function tour() { if (net?.pret) { S.r = calculer(pub(), net.now()); prevenir(); } peindre(); }
+// Tous les défis du paquet sont terminés : la partie s'arrête pour tout le monde. « Rouvrir » pose etat/suite et désactive cet arrêt.
+function finDesDefis() {
+  const e = pub().etat ?? {}, d = S.r.defis;
+  if (!e.debut || e.suite || S.r.fini || !d.total || d.finis < d.total || S.cloture || !net.enLigne) return;
+  S.cloture = true; net.poser('public/etat/fin', TS).catch(() => {}).finally(() => setTimeout(() => { S.cloture = false; }, 4000));
+}
+function tour() { if (net?.pret) { S.r = calculer(pub(), net.now()); prevenir(); finDesDefis(); } peindre(); }
 
 /** Crée la partie : clé des joueurs, clé du MJ, et codes tirés au hasard. */
 export async function creerPartie() {

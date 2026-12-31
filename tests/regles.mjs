@@ -1,4 +1,4 @@
-import {calculer,etatVote,etatPiege,MISSIONS,avecSeuil} from '../js/logique.js'; import a from 'assert';
+import {calculer, defiTermine,etatVote,etatPiege,MISSIONS,avecSeuil} from '../js/logique.js'; import a from 'assert';
 const v=(base,vs,now=1000)=>etatVote({vt:0.5,base,votes:Object.fromEntries(vs.map((x,i)=>[i,{v:x,t:i+1}]))},now).etat;
 a.equal(v(8,[1,1,1]),'ouvert');a.equal(v(8,[1,1,1,0]),'gagne');a.equal(v(8,[1,1,0,0]),'ouvert');a.equal(v(8,[1,1,0,0,0]),'perdu');a.equal(v(8,[1],2e5),'nul');a.equal(v(8,[1,1,0,0],2e5),'perdu');
 const J={a:{nom:'A'},b:{nom:'B'},c:{nom:'C'}};
@@ -28,3 +28,9 @@ for(const nb of [3,8,12,15,30])for(const k in MISSIONS){const x=calculer({joueur
 r=calculer({...base,secrets:{},prises:{X:{type:'discret',pts:3,j:'b',t:1,grille:{j:'a',t:3}}},accus:{q:{de:'c',cible:'b',t:4}}},900);a.deepEqual(r.scores,{a:1,b:0,c:-2});
 console.log('règles ok');
 r=calculer({...base,secrets:{},prises:{X:{type:'distri',pts:1,seul:true,j:'a',cible:'b',t:1,ok:3},Y:{type:'distri',pts:1,j:'c',t:1,non:3,aba:true}}},900);a.deepEqual(r.scores,{a:1,b:0,c:-4});console.log('distri ok');
+
+// égalité départagée aux défis réussis, puis vraie égalité ; fin quand tous les défis sont terminés
+r=calculer({...base,secrets:{},prises:{X:{type:'defi',pts:2,j:'b',t:1,ok:2},W:{type:'defi',pts:2,j:'c',t:1,non:2}},bonus:{q:{j:'a',d:2,t:3},s:{j:'c',d:2,t:3}},etat:{debut:1,defis:3}},900);
+a.deepEqual(r.classement.map((j)=>[j.id,j.pts,j.rang]).sort(),[['a',2,2],['b',2,1],['c',2,2]]);a.equal(r.classement[0].id,'b');a.deepEqual(r.defis,{total:3,finis:2});
+{const d=(p,now=900e3)=>defiTermine({type:'discret',t:1,...p},now);a.equal(d({}),false);a.equal(d({vt:1,base:4,votes:{}}),false);a.equal(d({vt:1,base:2,votes:{x:{v:false,t:2}}}),true);a.equal(d({non:3}),true);a.equal(d({grille:{j:'a',t:3}}),true);a.equal(defiTermine({type:'defi',fait:3},9),false);}
+console.log('égalité et fin ok');

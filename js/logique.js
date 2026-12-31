@@ -27,10 +27,15 @@ export const MISSIONS = {
   balance: { texte: 'Démasque quelqu’un en plein défi secret avant que {X} n’y arrive.', etat: (r, m, c, fin) => { const a = r.grilles[m] ?? Infinity, b = r.grilles[c] ?? Infinity; return a < b ? true : b < Infinity || fin ? false : null; } },
   fantome: { texte: 'Prends un air louche : fais-toi accuser par {X}, à tort ou à raison.', etat: (r, m, c, fin) => r.liens.has(`accuse:${c}:${m}`) || (fin ? false : null) },
 };
+// Un défi est terminé quand il est réussi, raté, refusé, abandonné ou grillé. Un vote sans majorité le laisse ouvert.
+export const estDefi = (c) => ['defi', 'distri', 'discret'].includes(c.type);
+export const defiTermine = (p, now) => !!(p.ok || p.non || p.grille || (p.type === 'discret' && ['gagne', 'perdu'].includes(etatVote(p, now).etat)));
 const moitie = (r, id) => rang(r.scores, id) <= Math.ceil(Object.keys(r.scores).length / 2);
 // L'heure de fin peut être fixée à l'avance : la partie s'arrête toute seule quand elle passe.
 export const estFinie = (pub, now) => !!pub.etat?.fin && now >= pub.etat.fin;
 export const rang = (scores, id) => 1 + Object.values(scores).filter((s) => s > scores[id]).length;
+// Au classement, l'égalité de points se départage au nombre de défis réussis.
+const devance = (r, a, b) => r.scores[a] > r.scores[b] || (r.scores[a] === r.scores[b] && r.reussis[a] > r.reussis[b]);
 
 // Une carte est « en main » tant que la personne doit encore agir. Un défi secret, à durée, ou déjà
 // envoyé en validation est mis de côté : il n'empêche pas de taper un nouveau code.
@@ -153,9 +158,10 @@ const M = MISSIONS[s.mission], n = s.n ?? M.seuil?.(ids.length);
   }
   for (const i of ids) { r.stats[i].cartes = r.trouvees[i] - (fini ? 0 : prises.filter((p) => secretEnCours(p, i, now)).length); /* un défi secret en cours ne se devine pas au compteur */ r.stats[i].defis = r.reussis[i]; }
   if (fini) for (const [id, m] of Object.entries(r.missions)) if (m.etat) r.scores[id] += PTS_MISSION;
-  r.classement = ids.map((id) => ({ id, ...joueurs[id], pts: r.scores[id], rang: rang(r.scores, id) })).sort((a, b) => b.pts - a.pts || a.nom.localeCompare(b.nom));
+  r.classement = ids.map((id) => ({ id, ...joueurs[id], pts: r.scores[id], rang: 1 + ids.filter((x) => devance(r, x, id)).length })).sort((a, b) => a.rang - b.rang || a.nom.localeCompare(b.nom));
   if (fini) r.titres = titres(r);
   r.journal.sort((a, b) => b.t - a.t);
+  r.defis = { total: pub.etat?.defis ?? 0, finis: prises.filter((p) => estDefi(p) && defiTermine(p, now)).length };
   r.prises = prises; r.now = now;
   return r;
 }

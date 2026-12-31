@@ -1,7 +1,7 @@
 // La vue du maître du jeu : lancer, arbitrer, corriger, modifier les cartes et imprimer.
 import { html, nothing } from '../vendor/lit-html.js';
 import { S, net, pub, nomDe, avDe, svg, agir, sur, dessiner, carte, chrono, feuille, journal, podium, pluriel } from './appli.js';
-import { etatVote, etatPiege, etatChrono, HASARD, avecSeuil, MISSIONS, FACULTES } from './logique.js';
+import { etatVote, etatPiege, etatChrono, estDefi, defiTermine, HASARD, avecSeuil, MISSIONS, FACULTES } from './logique.js';
 import { TYPES, REGLES, tirerSecrets, nouveauCode, nouvelleCle } from './paquet.js';
 import { avatar, avatarHasard, picto, balise, affiche } from './dessins.js';
 import { TS } from './reseau.js';
@@ -17,14 +17,16 @@ const deux = (cle, t, f, c = 'doux') => b(S.confirme === cle ? 'Confirmer ?' : t
 
 async function charger() {
   if (M.cartes || M.charge) return; M.charge = true;
-  try { const d = await net.lire('mj/' + S.secret); if (d) M.cartes = d.cartes ?? {}; else { M.refus = true; } } catch { toast('Impossible de charger les cartes.', 'mal'); setTimeout(() => { M.charge = false; }, 4000); }
+  try { const d = await net.lire('mj/' + S.secret); if (d) { M.cartes = d.cartes ?? {}; compterDefis(); } else { M.refus = true; } } catch { toast('Impossible de charger les cartes.', 'mal'); setTimeout(() => { M.charge = false; }, 4000); }
   dessiner();
 }
-const ecrireCarte = (code, c) => agir(async () => { await net.racine({ [`cartes/${code}`]: c, [`mj/${S.secret}/cartes/${code}`]: c }); if (c) M.cartes[code] = c; else delete M.cartes[code]; M.edite = null; });
+// Les joueurs ne voient pas le paquet : on publie juste le nombre de défis, pour savoir quand ils sont tous terminés.
+const compterDefis = () => { const n = Object.values(M.cartes).filter(estDefi).length; if (n !== pub().etat?.defis) net.poser('public/etat/defis', n).catch(() => {}); };
+const ecrireCarte = (code, c) => agir(async () => { await net.racine({ [`cartes/${code}`]: c, [`mj/${S.secret}/cartes/${code}`]: c }); if (c) M.cartes[code] = c; else delete M.cartes[code]; M.edite = null; compterDefis(); });
 
 const lancer = () => agir(async () => {
   const ids = Object.keys(pub().joueurs ?? {});
-  await net.patch({ 'etat/debut': TS, ...finPassee(), secrets: Object.fromEntries(Object.entries(tirerSecrets(ids, Object.keys(MISSIONS), Object.keys(FACULTES))).map(([k, s]) => [k, avecSeuil(s, ids.length)])) });
+  await net.patch({ 'etat/debut': TS, 'etat/suite': null, ...finPassee(), secrets: Object.fromEntries(Object.entries(tirerSecrets(ids, Object.keys(MISSIONS), Object.keys(FACULTES))).map(([k, s]) => [k, avecSeuil(s, ids.length)])) });
 });
 const finPassee = () => ((pub().etat?.fin ?? 0) <= net.now() ? { 'etat/fin': null } : {}); // une heure de fin déjà fixée survit au lancement
 const dateFr = (t) => new Date(t).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
@@ -36,7 +38,7 @@ const fixerFin = (t) => agir(async () => {
 });
 function heureFin() {
   const f = pub().etat?.fin, choix = [[nouvelAn(0), 'Minuit'], [nouvelAn(1), '1 h du matin']];
-  return html`<div class="heure"><div><h2>Fin de la partie</h2><p>${f ? `Prévue ${dateFr(f)}. Le podium s’affichera tout seul chez tout le monde.` : 'Aucune heure fixée. Tu peux la changer à tout moment, même en pleine partie.'}</p></div>
+  return html`<div class="heure"><div><h2>Fin de la partie</h2><p>${f ? `Prévue ${dateFr(f)}. Le podium s’affichera tout seul chez tout le monde.` : 'Aucune heure fixée. Tu peux la changer à tout moment, même en pleine partie.'}</p>${pub().etat?.debut && S.r.defis.total && !pub().etat.suite ? html`<p><b>${S.r.defis.finis} ${S.r.defis.finis > 1 ? 'défis terminés' : 'défi terminé'} sur ${S.r.defis.total}.</b> Quand ils le seront tous, la partie s’arrêtera toute seule${f ? ', même avant l’heure' : ''}.</p>` : nothing}</div>
     <div class="filtres">${choix.map(([t, n]) => html`<button class=${f === t ? 'on' : ''} ?disabled=${S.occupe} @click=${() => fixerFin(t)}>${n}</button>`)}<button class=${f ? '' : 'on'} ?disabled=${S.occupe} @click=${() => fixerFin(null)}>Sans heure</button></div>
     <form class="act" @submit=${(e) => { e.preventDefault(); const v = +new Date(e.target.elements.fin.value); if (v) fixerFin(v); }}><input id="fin" name="fin" type="datetime-local" aria-label="Autre heure de fin" .value=${M.heure ?? local(f ?? nouvelAn(0))} @input=${(e) => { M.heure = e.target.value; }}><button class="mini doux">Fixer cette heure</button></form></div>`;
 }
@@ -55,19 +57,19 @@ function direct() {
     <button class="btn" ?disabled=${!js.length || S.occupe} @click=${() => sur('lancer', lancer)}>${S.confirme === 'lancer' ? js.length === 1 ? 'Appuie encore pour lancer en solo' : `Appuie encore pour lancer à ${js.length}` : 'Lancer la partie'}</button>${js.length > 1 ? nothing : html`<p class="petit">${js.length ? 'Tu es la seule personne inscrite : ça lance un essai en solo, sans mission secrète. Pour tirer ou donner un défi, ajoute des joueurs fictifs.' : 'Il faut au moins un profil pour lancer. Va dans l’onglet Jouer en bas pour créer le tien.'}</p>`}${b('Copier le lien joueurs', () => navigator.clipboard.writeText(lien()).then(() => toast('Lien copié.')), 'doux')}${b('Ajouter 3 joueurs fictifs', fictifs, 'doux')}</div></div>
     <div class="grille">${js.map(([, j]) => html`<div class="tuile">${svg(avatar(j.av))}<span>${j.nom}</span></div>`)}</div>${heureFin()}`;
   if (S.r.fini) { const reste = S.r.prises.filter((p) => !p.ok && !p.non && ((p.fait && ['defi', 'distri'].includes(p.type)) || (p.type === 'discret' && etatVote(p, S.r.now).etat === 'ouvert'))); return html`${podium()}
-    ${reste.length ? html`<h2>Encore à trancher</h2><p>Ces défis étaient en attente à la fin. Ton verdict met le podium à jour.</p>${reste.map((p) => carte(p, html`<em class="plein">${nomDe(p.type === 'distri' ? p.cible : p.j)} dit l’avoir fait</em>${verdict(p)}`))}` : nothing}<div class="act centre">${deux('rouvrir', 'Rouvrir la partie', () => agir(() => net.patch({ 'etat/fin': null })))}</div>`; }
+    ${reste.length ? html`<h2>Encore à trancher</h2><p>Ces défis étaient en attente à la fin. Ton verdict met le podium à jour.</p>${reste.map((p) => carte(p, html`<em class="plein">${nomDe(p.type === 'distri' ? p.cible : p.j)} dit l’avoir fait</em>${verdict(p)}`))}` : nothing}<div class="act centre">${deux('rouvrir', 'Rouvrir la partie', () => agir(() => net.patch({ 'etat/fin': null, ...(S.r.defis.total && S.r.defis.finis >= S.r.defis.total ? { 'etat/suite': true } : {}) })))}</div>`; }
   const P = S.r.prises.filter((p) => !p.ok && !p.non), attente = P.filter((p) => p.type === 'defi' && p.fait);
   const votes = P.filter((p) => p.type === 'discret' && etatVote(p, S.r.now).etat === 'ouvert');
   const pieges = P.filter((p) => p.type === 'piege' && !etatPiege(p, S.r.now, pub().secrets).explose), duos = P.filter((p) => p.type === 'distri' && p.acc).sort((a, b) => !!b.fait - !!a.fait);
-  const ecoules = P.filter((p) => p.duree && p.dep && !p.fait && etatChrono(p, S.r.now).reste);
+  const vusEnHaut = new Set([...attente, ...duos, ...votes]), ouverts = P.filter((p) => estDefi(p) && !defiTermine(p, S.r.now) && !vusEnHaut.has(p));
   return html`${M.cartes ? html`<button class="heure compteur" @click=${() => { M.onglet = 'cartes'; M.vu = 'oui'; M.filtre = ''; dessiner(); }}>${compteur()}<small>Voir lesquelles</small></button>` : nothing}<div class="colonnes"><section><h2>À valider</h2>
     ${attente.map((p) => carte(p, html`<em class="plein">${nomDe(p.j)} dit l’avoir fait${p.temoin ? html`, demande à ${nomDe(p.temoin)}` : ''}</em>${verdict(p)}`))}
     ${duos.map((p) => carte(p, html`<em class="plein">${nomDe(p.cible)}, lancé par ${nomDe(p.j)}${p.fait ? html`. Dit l’avoir fait${p.temoin ? html`, demande à ${nomDe(p.temoin)}` : ''}` : '. En cours'}</em>${verdict(p)}`))}
     ${votes.map((p) => { const v = etatVote(p, S.r.now); return carte(p, html`<em class="plein">${nomDe(p.j)} : ${v.oui} oui, ${v.non} non, il faut ${pluriel(v.q, 'vote')}. Reste ${chrono(v.fin - S.r.now)}.</em>`); })}
     ${attente.length + duos.length + votes.length ? nothing : html`<p class="vide">Rien à trancher. Profite de la soirée.</p>`}
-    ${pieges.length + ecoules.length ? html`<h2>En cours</h2>` : nothing}
+    ${pieges.length + ouverts.length ? html`<h2>En cours</h2>` : nothing}
     ${pieges.map((p) => { const x = etatPiege(p, S.r.now, pub().secrets); return carte(p, html`<em class="plein">Dans les mains de ${nomDe(x.porteur)}, encore ${chrono(x.fin - S.r.now)}</em>`); })}
-    ${ecoules.filter((p) => p.type !== 'distri').map((p) => carte(p, html`<em class="plein">${nomDe(p.j)}, encore ${chrono(etatChrono(p, S.r.now).reste)}</em>`))}
+    ${ouverts.map((p) => { const c = etatChrono(p, S.r.now); return carte(p, html`<em class="plein">${nomDe(p.j)}${p.type === 'distri' ? (p.cible ? `, attend la réponse de ${nomDe(p.cible)}` : ', doit encore choisir à qui le donner') : c?.parti ? (c.reste ? `, encore ${chrono(c.reste)}` : ', temps écoulé') : c ? ', chrono pas lancé' : ''}</em>${p.type === 'distri' ? b('Raté', () => agir(() => maj(p.code, { non: TS })), 'doux') : verdict(p)}`); })}
     ${heureFin()}<div class="act">${deux('fin', 'Terminer maintenant', () => agir(() => net.patch({ 'etat/fin': TS })), 'rouge')}</div></section>
     <section><h2>Ce qui vient de se passer</h2>${journal(20)}</section></div>`;
 }
@@ -114,8 +116,8 @@ function impression() {
 function imprimer(q) { document.body.dataset.impression = q; setTimeout(() => print(), 50); }
 
 const reglages = () => html`<div class="options"><label class="bascule"><span><b>Faire confiance aux joueurs</b>Les défis sont validés dès qu’on appuie sur « C’est fait », sans témoin.</span><input id="confiance" type="checkbox" .checked=${!!pub().etat?.confiance} @change=${(e) => agir(() => net.poser('public/etat/confiance', e.target.checked))}></label>
-  <div><b>Recommencer la partie</b><p>Garde les profils et les cartes, efface les scores, les missions et les cartes jouées. Pratique après un test.</p>${deux('zero', 'Remettre la partie à zéro', () => agir(async () => { await net.patch({ prises: null, bonus: null, secrets: null, accus: null, 'etat/debut': null, ...finPassee() }); toast('Partie remise à zéro.'); }), 'rouge')}</div>
-  <div><b>Tout effacer, profils compris</b><p>Remet l’appli comme neuve : profils, scores, missions et cartes jouées disparaissent, et chacun recrée son profil. Tes cartes, leurs codes imprimés et leurs textes sont gardés. C’est définitif.</p>${b(S.confirme === 'tout' ? `Oui, effacer ${pluriel(Object.keys(pub().joueurs ?? {}).length, 'profil')}` : 'Tout effacer', () => sur('tout', () => agir(async () => { await net.patch({ joueurs: null, prises: null, bonus: null, secrets: null, accus: null, 'etat/debut': null, ...finPassee() }); toast('L’appli est comme neuve.'); })), 'rouge')}</div></div>`;
+  <div><b>Recommencer la partie</b><p>Garde les profils et les cartes, efface les scores, les missions et les cartes jouées. Pratique après un test.</p>${deux('zero', 'Remettre la partie à zéro', () => agir(async () => { await net.patch({ prises: null, bonus: null, secrets: null, accus: null, 'etat/debut': null, 'etat/suite': null, ...finPassee() }); toast('Partie remise à zéro.'); }), 'rouge')}</div>
+  <div><b>Tout effacer, profils compris</b><p>Remet l’appli comme neuve : profils, scores, missions et cartes jouées disparaissent, et chacun recrée son profil. Tes cartes, leurs codes imprimés et leurs textes sont gardés. C’est définitif.</p>${b(S.confirme === 'tout' ? `Oui, effacer ${pluriel(Object.keys(pub().joueurs ?? {}).length, 'profil')}` : 'Tout effacer', () => sur('tout', () => agir(async () => { await net.patch({ joueurs: null, prises: null, bonus: null, secrets: null, accus: null, 'etat/debut': null, 'etat/suite': null, ...finPassee() }); toast('L’appli est comme neuve.'); })), 'rouge')}</div></div>`;
 
 export function vueMJ() {
   charger();
