@@ -60,7 +60,7 @@ function direct() {
   const votes = P.filter((p) => p.type === 'discret' && etatVote(p, S.r.now).etat === 'ouvert');
   const pieges = P.filter((p) => p.type === 'piege' && !etatPiege(p, S.r.now, pub().secrets).explose), duos = P.filter((p) => p.type === 'distri' && p.acc).sort((a, b) => !!b.fait - !!a.fait);
   const ecoules = P.filter((p) => p.duree && p.dep && !p.fait && etatChrono(p, S.r.now).reste);
-  return html`<div class="colonnes"><section><h2>À valider</h2>
+  return html`${M.cartes ? html`<button class="heure compteur" @click=${() => { M.onglet = 'cartes'; M.vu = 'oui'; M.filtre = ''; dessiner(); }}>${compteur()}<small>Voir lesquelles</small></button>` : nothing}<div class="colonnes"><section><h2>À valider</h2>
     ${attente.map((p) => carte(p, html`<em class="plein">${nomDe(p.j)} dit l’avoir fait${p.temoin ? html`, demande à ${nomDe(p.temoin)}` : ''}</em>${verdict(p)}`))}
     ${duos.map((p) => carte(p, html`<em class="plein">${nomDe(p.cible)}, lancé par ${nomDe(p.j)}${p.fait ? html`. Dit l’avoir fait${p.temoin ? html`, demande à ${nomDe(p.temoin)}` : ''}` : '. En cours'}</em>${verdict(p)}`))}
     ${votes.map((p) => { const v = etatVote(p, S.r.now); return carte(p, html`<em class="plein">${nomDe(p.j)} : ${v.oui} oui, ${v.non} non, il faut ${pluriel(v.q, 'vote')}. Reste ${chrono(v.fin - S.r.now)}.</em>`); })}
@@ -74,16 +74,22 @@ function direct() {
 
 const joueurs = () => html`<ul class="gens">${S.r.classement.map((j) => html`<li>${svg(avatar(j.av))}<span><b>${j.nom}</b><small>${j.pts} pt${Math.abs(j.pts) > 1 ? 's' : ''}</small></span><div class="act">${b('−1', () => bonus(j.id, -1), 'doux')}${b('+1', () => bonus(j.id, 1))}${deux('pin' + j.id, 'Nouveau PIN', () => agir(async () => { await net.poser(`public/joueurs/${j.id}/pin`, null); toast(`${j.nom} choisira un nouveau code en se reconnectant.`); }))}${deux('sup' + j.id, 'Retirer', () => agir(() => net.patch({ [`joueurs/${j.id}`]: null, [`secrets/${j.id}`]: null })))}</div></li>`)}</ul>${S.r.classement.length ? nothing : html`<p class="vide">Aucun profil pour l’instant.</p>`}`;
 
+const heure = (t) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 function statut(code) {
   const p = pub().prises?.[code]; if (!p) return 'Pas encore trouvée';
-  if (p.type === 'piege') { const e = etatPiege(p, S.r.now, pub().secrets); return e.explose ? `Refermé sur ${nomDe(e.porteur)}` : `Chez ${nomDe(e.porteur)}`; }
-  return `Trouvée par ${nomDe(p.j)}`;
+  if (p.type === 'piege') { const e = etatPiege(p, S.r.now, pub().secrets); return e.explose ? `Trouvée par ${nomDe(p.j)} à ${heure(p.t)}, refermée sur ${nomDe(e.porteur)}` : `Trouvée par ${nomDe(p.j)} à ${heure(p.t)}, chez ${nomDe(e.porteur)}`; }
+  return `Trouvée par ${nomDe(p.j)} à ${heure(p.t)}`;
 }
+const trouvees = () => Object.keys(M.cartes).filter((k) => pub().prises?.[k]).length;
+const compteur = () => { const n = trouvees(), t = Object.keys(M.cartes).length; return html`<b><strong>${n}</strong> sur ${t} ${n > 1 ? 'trouvées' : 'trouvée'}</b><span class="jauge"><i style="width:${t ? (100 * n) / t : 0}%"></i></span>`; };
 function cartes() {
-  const l = Object.entries(M.cartes).filter(([, c]) => !M.filtre || c.type === M.filtre).sort((a, x) => Object.keys(TYPES).indexOf(a[1].type) - Object.keys(TYPES).indexOf(x[1].type) || a[0].localeCompare(x[0]));
-  return html`<p>${pluriel(Object.keys(M.cartes).length, 'carte')}. Modifie les textes quand tu veux : le code imprimé reste le même.</p><div class="filtres"><button class=${M.filtre ? '' : 'on'} @click=${() => { M.filtre = ''; dessiner(); }}>Toutes</button>${Object.entries(TYPES).map(([k, t]) => html`<button class=${M.filtre === k ? 'on' : ''} @click=${() => { M.filtre = k; dessiner(); }}>${t.nom}</button>`)}</div>
-  <div class="act">${b('Ajouter une carte', () => { M.edite = { code: nouveauCode(M.cartes), type: M.filtre || 'defi', texte: '', pts: TYPES[M.filtre || 'defi'].pts, neuf: true }; dessiner(); })}</div>
-  <div class="paquet">${l.map(([code, c]) => html`<button class="ligne" @click=${() => { M.edite = { code, ...c }; dessiner(); }}><span class="cote t-${c.type}">${svg(picto(c.type))}</span><span><b class="code">${code}</b>${c.nom ? html`<strong>${c.nom}</strong>` : nothing}<span>${c.texte || TYPES[c.type].nom}</span><small>${statut(code)}</small></span></button>`)}</div>`;
+  const prises = pub().prises ?? {}, vu = M.vu ?? (pub().etat?.debut ? 'oui' : ''), tout = Object.entries(M.cartes), n = trouvees(), ordre = Object.keys(TYPES);
+  const cote = tout.filter(([k]) => !vu || !!prises[k] === (vu === 'oui')), l = cote.filter(([, c]) => !M.filtre || c.type === M.filtre).sort((a, x) => (vu === 'oui' ? prises[x[0]].t - prises[a[0]].t : 0) || ordre.indexOf(a[1].type) - ordre.indexOf(x[1].type) || a[0].localeCompare(x[0]));
+  return html`<div class="heure compteur">${compteur()}<div class="filtres">${[['oui', `Trouvées (${n})`], ['non', `Restantes (${tout.length - n})`], ['', 'Toutes']].map(([k, t]) => html`<button class=${vu === k ? 'on' : ''} @click=${() => { M.vu = k; dessiner(); }}>${t}</button>`)}</div></div>
+  <div class="filtres types"><button class=${M.filtre ? '' : 'on'} @click=${() => { M.filtre = ''; dessiner(); }}>Tous les types</button>${Object.entries(TYPES).map(([k, t]) => html`<button class=${M.filtre === k ? 'on' : ''} @click=${() => { M.filtre = k; dessiner(); }}>${t.nom} (${cote.filter(([, c]) => c.type === k).length})</button>`)}</div>
+  ${l.length ? nothing : html`<p class="vide">${vu === 'oui' ? 'Aucune carte trouvée ici pour l’instant.' : 'Plus aucune carte ici.'}</p>`}
+  <div class="paquet">${l.map(([code, c]) => html`<button class="ligne" @click=${() => { M.edite = { code, ...c }; dessiner(); }}><span class="cote t-${c.type}">${svg(picto(c.type))}</span><span><b class="code">${code}</b>${c.nom ? html`<strong>${c.nom}</strong>` : nothing}<span>${prises[code]?.texte || c.texte?.replace(HASARD, 'quelqu’un au hasard') || TYPES[c.type].nom}</span><small>${statut(code)}</small></span></button>`)}</div>
+  <p class="petit">Touche une carte pour modifier son texte. Le code imprimé reste le même.</p><div class="act">${b('Ajouter une carte', () => { M.edite = { code: nouveauCode(M.cartes), type: M.filtre || 'defi', texte: '', pts: TYPES[M.filtre || 'defi'].pts, neuf: true }; dessiner(); })}</div>`;
 }
 function editeur() {
   const c = M.edite, p = pub().prises?.[c.code], texte = ['defi', 'distri', 'discret'].includes(c.type), ch = (k) => (e) => { M.edite = { ...M.edite, [k]: k === 'pts' || k === 'duree' ? +e.target.value : e.target.value, ...(k === 'type' ? { pts: TYPES[e.target.value].pts } : {}) }; dessiner(); };
